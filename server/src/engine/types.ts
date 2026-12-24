@@ -128,6 +128,7 @@ export interface MatchState {
   innings1: InningsState;
   innings2: InningsState;
   openPrediction: {
+    cycle: number;
     innings: 1 | 2;
     over: number;
   };

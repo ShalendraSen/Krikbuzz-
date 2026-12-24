@@ -118,7 +118,7 @@ export function createInitialState(matchId: string, cycle: number): MatchState {
     resultText: null,
     innings1: createInitialInnings(1),
     innings2: createInitialInnings(2),
-    openPrediction: { innings: 1, over: 1 },
+    openPrediction: { cycle, innings: 1, over: 1 },
     overJustEnded: null,
     inningsJustEnded: null,
     lastBall: null,
@@ -477,7 +477,7 @@ export function applyDelivery(
     if (state.currentInnings === 1) {
       state.target = inn.runs + 1;
       state.status = 'innings_break';
-      state.openPrediction = { innings: 2, over: 1 };
+      state.openPrediction = { cycle: state.cycle, innings: 2, over: 1 };
     } else {
       state.status = 'completed';
       if (state.target !== null && inn.runs >= state.target) {
@@ -492,20 +492,28 @@ export function applyDelivery(
         state.winner = 'Tie';
         state.resultText = 'Match tied';
       }
-      state.openPrediction = { innings: 2, over: Math.min(MAX_OVERS, overNo) };
+      // Open next cycle's innings 1 over 1 until its first ball is bowled
+      state.openPrediction = { cycle: state.cycle + 1, innings: 1, over: 1 };
     }
   } else {
-    // Open prediction is always the next over that has NOT started yet
-    const nextOverNotStarted = Math.min(MAX_OVERS, Math.floor(inn.legalBalls / 6) + 2);
-    if (inn.legalBalls === 0 && !isWide && !isNoBall) {
-      state.openPrediction = { innings: state.currentInnings, over: 1 };
-    } else if (overCompleted) {
-      state.openPrediction = {
-        innings: state.currentInnings,
-        over: Math.min(MAX_OVERS, overNo + 1),
-      };
+    // Open prediction is always the next over that has NOT started yet.
+    // Once over 20 starts:
+    //  - innings 1 -> open innings 2 over 1 (same cycle)
+    //  - innings 2 -> open innings 1 over 1 (next cycle)
+    const currentOverNo = Math.floor(inn.legalBalls / 6) + 1;
+    const nextOverNotStarted = currentOverNo + 1;
+    if (nextOverNotStarted > MAX_OVERS) {
+      if (state.currentInnings === 1) {
+        state.openPrediction = { cycle: state.cycle, innings: 2, over: 1 };
+      } else {
+        state.openPrediction = { cycle: state.cycle + 1, innings: 1, over: 1 };
+      }
     } else {
-      state.openPrediction = { innings: state.currentInnings, over: nextOverNotStarted };
+      state.openPrediction = {
+        cycle: state.cycle,
+        innings: state.currentInnings,
+        over: nextOverNotStarted,
+      };
     }
   }
 

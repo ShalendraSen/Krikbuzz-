@@ -53,10 +53,11 @@ export async function createPrediction(
       status: string;
       current_cycle: number;
       current_innings: number;
+      next_open_cycle: number;
       next_open_innings: number;
       next_open_over: number;
     }>(
-      `SELECT id, status, current_cycle, current_innings, next_open_innings, next_open_over
+      `SELECT id, status, current_cycle, current_innings, next_open_cycle, next_open_innings, next_open_over
        FROM matches
        WHERE id = $1
        FOR UPDATE`,
@@ -68,11 +69,10 @@ export async function createPrediction(
       throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
     }
 
-    if (match.status === 'completed') {
-      throw new HttpError(409, 'OVER_LOCKED', 'This match has ended; predictions are closed.');
-    }
+    const openCycle = Number(match.next_open_cycle ?? match.current_cycle);
 
     // Only the next over that has not started (openPrediction) is accepted
+    // (When a chase ends early, openPrediction points to next cycle's innings 1 over 1.)
     if (params.innings !== match.next_open_innings || params.over !== match.next_open_over) {
       throw new HttpError(
         409,
@@ -81,12 +81,12 @@ export async function createPrediction(
       );
     }
 
-    // Double check no ball exists for this over in current cycle
+    // Double check no ball exists for this over in the open cycle
     const ballCheck = await client.query<{ cnt: string }>(
       `SELECT COUNT(*)::text AS cnt
        FROM balls
        WHERE match_id = $1 AND cycle = $2 AND innings = $3 AND over_no = $4`,
-      [params.matchId, match.current_cycle, params.innings, params.over],
+      [params.matchId, openCycle, params.innings, params.over],
     );
     if (Number(ballCheck.rows[0]?.cnt ?? 0) > 0) {
       throw new HttpError(409, 'OVER_LOCKED', 'This over has already started.');
@@ -96,7 +96,7 @@ export async function createPrediction(
     const existing = await client.query<{ id: string }>(
       `SELECT id FROM predictions
        WHERE user_id = $1 AND match_id = $2 AND cycle = $3 AND innings = $4 AND over_no = $5`,
-      [params.userId, params.matchId, match.current_cycle, params.innings, params.over],
+      [params.userId, params.matchId, openCycle, params.innings, params.over],
     );
     if (existing.rows.length > 0) {
       throw new HttpError(409, 'ALREADY_PREDICTED', 'You have already predicted this over.');
@@ -116,7 +116,7 @@ export async function createPrediction(
         `INSERT INTO predictions (user_id, match_id, cycle, innings, over_no, bucket)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id, user_id, match_id, cycle, innings, over_no, bucket, created_at`,
-        [params.userId, params.matchId, match.current_cycle, params.innings, params.over, params.bucket],
+        [params.userId, params.matchId, openCycle, params.innings, params.over, params.bucket],
       );
       const row = insert.rows[0];
       return {

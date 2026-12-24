@@ -412,9 +412,10 @@ export class MatchSimulator {
          SET status = $2,
              current_cycle = $3,
              current_innings = $4,
-             next_open_innings = $5,
-             next_open_over = $6,
-             last_seq = $7,
+             next_open_cycle = $5,
+             next_open_innings = $6,
+             next_open_over = $7,
+             last_seq = $8,
              updated_at = NOW()
          WHERE id = $1`,
         [
@@ -422,6 +423,7 @@ export class MatchSimulator {
           state.status,
           cycle,
           state.currentInnings,
+          state.openPrediction.cycle,
           state.openPrediction.innings,
           state.openPrediction.over,
           nextSeq,

@@ -67,10 +67,11 @@ export function createMatchRouter(deps: {
         status: string;
         current_cycle: number;
         last_seq: number;
+        next_open_cycle: number;
         next_open_innings: number;
         next_open_over: number;
       }>(
-        `SELECT id, title, team_a, team_b, status, current_cycle, last_seq, next_open_innings, next_open_over
+        `SELECT id, title, team_a, team_b, status, current_cycle, last_seq, next_open_cycle, next_open_innings, next_open_over
          FROM matches ORDER BY created_at ASC`,
       );
 
@@ -102,6 +103,7 @@ export function createMatchRouter(deps: {
           batters: [striker, nonStriker].filter(Boolean),
           bowler: bowler ?? null,
           openPrediction: {
+            cycle: Number(row.next_open_cycle ?? loaded.cycle),
             innings: row.next_open_innings as 1 | 2,
             over: row.next_open_over,
           },
