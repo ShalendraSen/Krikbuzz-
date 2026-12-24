@@ -195,8 +195,8 @@ export async function seedDatabase(db: DbDatabase, config: AppConfig): Promise<v
   );
 
   const adminEmail = config.adminEmail.trim().toLowerCase();
-  const existingAdmin = await db.query<{ id: string }>(
-    'SELECT id FROM users WHERE lower(email) = $1',
+  const existingAdmin = await db.query<{ id: string | number; password_hash: string }>(
+    'SELECT id, password_hash FROM users WHERE lower(email) = $1',
     [adminEmail],
   );
   if (existingAdmin.rows.length === 0) {
@@ -205,6 +205,15 @@ export async function seedDatabase(db: DbDatabase, config: AppConfig): Promise<v
       'INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, $3, $4)',
       [adminEmail, hash, 'Match Admin', 'admin'],
     );
+  } else {
+    const matches = await bcrypt.compare(config.adminPassword, existingAdmin.rows[0].password_hash);
+    if (!matches) {
+      const hash = await bcrypt.hash(config.adminPassword, 10);
+      await db.query(
+        'UPDATE users SET password_hash = $1 WHERE id = $2',
+        [hash, existingAdmin.rows[0].id],
+      );
+    }
   }
 
   const fanEmail = config.demoFanEmail.trim().toLowerCase();

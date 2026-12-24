@@ -24,20 +24,37 @@ export interface AppConfig {
   webPushEnabled: boolean;
 }
 
+const DEV_JWT_SECRET = 'dev-only-jwt-secret-change-in-production-32chars';
+const DEV_ADMIN_PASSWORD = 'AdminPass123!';
+const FORBIDDEN_JWT_SECRETS = new Set([
+  DEV_JWT_SECRET,
+  'replace-with-a-long-random-secret-at-least-32-chars',
+  'local-scale-test-jwt-secret-change-in-prod-32chars',
+]);
+const FORBIDDEN_ADMIN_PASSWORDS = new Set([
+  DEV_ADMIN_PASSWORD,
+  'replace-with-strong-admin-password',
+  'LocalAdminPassword123!',
+]);
+
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const nodeEnv = overrides.nodeEnv ?? process.env.NODE_ENV ?? 'development';
+  const isProd = nodeEnv === 'production';
   const databaseUrl = overrides.databaseUrl ?? (process.env.DATABASE_URL || undefined);
   const usePglite =
     overrides.usePglite ??
-    (process.env.USE_PGLITE === 'true' || (!databaseUrl && nodeEnv !== 'production'));
+    (process.env.USE_PGLITE === 'true' || (!databaseUrl && !isProd));
 
-  const jwtSecret =
-    overrides.jwtSecret ??
-    process.env.JWT_SECRET ??
-    (nodeEnv === 'production' ? '' : 'dev-only-jwt-secret-change-in-production-32chars');
+  const rawJwtSecret = (overrides.jwtSecret ?? process.env.JWT_SECRET ?? '').trim();
+  const jwtSecret = isProd ? rawJwtSecret : rawJwtSecret || DEV_JWT_SECRET;
+  if (isProd && (!jwtSecret || FORBIDDEN_JWT_SECRETS.has(jwtSecret))) {
+    throw new Error('JWT_SECRET must be set to a non-default, non-placeholder secret in production');
+  }
 
-  if (nodeEnv === 'production' && !jwtSecret) {
-    throw new Error('JWT_SECRET must be set in production');
+  const rawAdminPassword = (overrides.adminPassword ?? process.env.ADMIN_PASSWORD ?? '').trim();
+  const adminPassword = isProd ? rawAdminPassword : rawAdminPassword || DEV_ADMIN_PASSWORD;
+  if (isProd && (!adminPassword || FORBIDDEN_ADMIN_PASSWORDS.has(adminPassword))) {
+    throw new Error('ADMIN_PASSWORD must be set to a non-default, non-placeholder password in production');
   }
 
   return {
@@ -49,7 +66,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     jwtSecret,
     jwtExpiresIn: overrides.jwtExpiresIn ?? process.env.JWT_EXPIRES_IN ?? '7d',
     adminEmail: overrides.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.local',
-    adminPassword: overrides.adminPassword ?? process.env.ADMIN_PASSWORD ?? 'AdminPass123!',
+    adminPassword,
     demoFanEmail: overrides.demoFanEmail ?? process.env.DEMO_FAN_EMAIL ?? 'fan@krikbuzz.local',
     demoFanPassword: overrides.demoFanPassword ?? process.env.DEMO_FAN_PASSWORD ?? 'FanPass123!',
     simIntervalMs: overrides.simIntervalMs ?? Number(process.env.SIM_INTERVAL_MS ?? 2500),
