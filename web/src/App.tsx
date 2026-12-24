@@ -1,29 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Bell,
-  BellOff,
-  Flame,
-  LogIn,
-  LogOut,
+  ClipboardList,
+  Info,
   MessageSquare,
-  Mic,
-  MicOff,
-  Play,
   RefreshCw,
-  Send,
-  Shield,
   Sparkles,
   Trophy,
-  Wifi,
-  WifiOff,
-  ClipboardList,
 } from 'lucide-react';
 import { apiRequest, friendlyErrorMessage } from './api';
+import { AdminBar } from './components/AdminBar';
+import { AskTab } from './components/AskTab';
 import { AuthModal } from './components/AuthModal';
-import { OverCharts } from './components/Charts';
+import { ChatTab } from './components/ChatTab';
+import { LiveTab } from './components/LiveTab';
+import { MatchInfoTab } from './components/MatchInfoTab';
+import { PredictTab } from './components/PredictTab';
+import { ScoreHeader, type HeaderScoreModel } from './components/ScoreHeader';
+import { ScorecardTab } from './components/ScorecardTab';
+import { WinProbChart } from './components/WinProbChart';
 import { useMatchSocket } from './hooks/useMatchSocket';
-import { computeRecentSince, createRefetchThrottle, RECENT_BALLS_LIMIT, REFETCH_MIN_INTERVAL_MS } from './matchSync';
+import {
+  computeRecentSince,
+  createRefetchThrottle,
+  RECENT_BALLS_LIMIT,
+  REFETCH_MIN_INTERVAL_MS,
+} from './matchSync';
 import type {
   BallMessage,
   ChatMessage,
@@ -33,21 +35,20 @@ import type {
   ScorecardData,
   SummaryMessage,
   User,
+  WinProbPoint,
   WsEvent,
 } from './types';
 
-type TabId = 'live' | 'scorecard' | 'predict' | 'chat' | 'ask';
+type TabId = 'live' | 'scorecard' | 'info' | 'predict' | 'chat' | 'ask';
 
 const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'live', label: 'Live', icon: Activity },
   { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
+  { id: 'info', label: 'Match Info', icon: Info },
   { id: 'predict', label: 'Predict', icon: Trophy },
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'ask', label: 'Ask', icon: Sparkles },
 ];
-
-const BUCKETS: Array<'0-5' | '6-10' | '11+'> = ['0-5', '6-10', '11+'];
-const REACTIONS = ['🔥', '6️⃣', '💥', '👏'] as const;
 
 const STORAGE_TOKEN = 'krikbuzz_token';
 const STORAGE_USER = 'krikbuzz_user';
@@ -67,22 +68,9 @@ function loadSavedAuth(): { token: string | null; user: User | null } {
   return { token: null, user: null };
 }
 
-function ballChipStyle(ball: BallMessage): string {
-  if (ball.wicket.isWicket) return 'bg-rose-600 text-white';
-  if (ball.extras.type) return 'bg-amber-500/20 text-amber-200 border border-amber-500/40';
-  if (ball.runs === 6) return 'bg-emerald-500 text-stadium-950 font-bold';
-  if (ball.runs === 4) return 'bg-sky-500 text-white font-bold';
-  if (ball.runs === 0) return 'bg-stadium-800 text-emerald-200/70';
-  return 'bg-stadium-700 text-white';
-}
-
-function ballChipLabel(ball: BallMessage): string {
-  if (ball.wicket.isWicket) return 'W';
-  if (ball.extras.type === 'wide') return `${ball.extras.runs > 1 ? ball.extras.runs : ''}Wd`;
-  if (ball.extras.type === 'no_ball') return `${ball.runs > 1 ? ball.runs : ''}Nb`;
-  if (ball.extras.type === 'bye') return `${ball.extras.runs}B`;
-  if (ball.extras.type === 'leg_bye') return `${ball.extras.runs}Lb`;
-  return String(ball.runs);
+function parseBallsFromOvers(overs: string): number {
+  const [o, b] = overs.split('.');
+  return (Number(o) || 0) * 6 + (Number(b) || 0);
 }
 
 export default function App() {
@@ -103,6 +91,7 @@ export default function App() {
   });
   const [scorecardOfflineAt, setScorecardOfflineAt] = useState<string | null>(null);
   const [balls, setBalls] = useState<BallMessage[]>([]);
+  const [winProbHistory, setWinProbHistory] = useState<WinProbPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -130,7 +119,7 @@ export default function App() {
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<any>(null);
 
-  // Summary & reactions & ops
+  // Summary, reactions & admin ops
   const [latestSummary, setLatestSummary] = useState<SummaryMessage | null>(null);
   const [reactionBurst, setReactionBurst] = useState<string | null>(null);
   const [opsOpen, setOpsOpen] = useState(false);
@@ -169,6 +158,9 @@ export default function App() {
       const found = mRes.matches.find((m) => m.id === matchId) ?? mRes.matches[0] ?? null;
       setMatch(found);
       setScorecard(scRes);
+      if (scRes.winProbabilityHistory?.length) {
+        setWinProbHistory(scRes.winProbabilityHistory.slice(-120));
+      }
       setScorecardOfflineAt(null);
       setLoadError(null);
       try {
@@ -297,6 +289,22 @@ export default function App() {
         return [ball, ...prev].slice(0, 50);
       });
 
+      if (ball.winProbability) {
+        setWinProbHistory((prev) => {
+          if (prev.some((p) => p.seq === ball.seq)) return prev;
+          return [
+            ...prev,
+            {
+              seq: ball.seq,
+              innings: ball.innings,
+              overLabel: ball.score.overs,
+              teamA: ball.winProbability!.teamA,
+              teamB: ball.winProbability!.teamB,
+            },
+          ].slice(-120);
+        });
+      }
+
       setMatch((prev) => {
         if (!prev) return prev;
         return {
@@ -311,6 +319,7 @@ export default function App() {
           overs: ball.score.overs,
           runRate: ball.score.runRate,
           target: ball.score.target,
+          winProbability: ball.winProbability ?? prev.winProbability,
         };
       });
 
@@ -368,7 +377,7 @@ export default function App() {
     [fetchLeaderboard, fetchMatchAndScorecard, fetchMyPredictions],
   );
 
-  const { status: wsStatus, lastSeq } = useMatchSocket({
+  const { status: wsStatus } = useMatchSocket({
     matchId,
     initialSeq: snapshotSeq,
     enabled: snapshotLoaded,
@@ -517,13 +526,9 @@ export default function App() {
     try {
       const res = await apiRequest<{ simulated: number; lastSeq: number }>(
         `/api/matches/${matchId}/simulate`,
-        {
-          method: 'POST',
-          token,
-          body: { balls: count },
-        },
+        { method: 'POST', token, body: { balls: count } },
       );
-      setSimFeedback(`Bowled ${res.simulated} ball(s) (seq #${res.lastSeq}).`);
+      setSimFeedback(`Bowled ${res.simulated} ball(s).`);
       await fetchMatchAndScorecard();
     } catch (err) {
       setSimFeedback(friendlyErrorMessage(err));
@@ -547,7 +552,7 @@ export default function App() {
     }
   };
 
-  const sendReaction = async (emoji: (typeof REACTIONS)[number]) => {
+  const sendReaction = async (emoji: '🔥' | '6️⃣' | '💥' | '👏') => {
     try {
       await apiRequest(`/api/matches/${matchId}/reactions`, {
         method: 'POST',
@@ -592,12 +597,6 @@ export default function App() {
     }
   };
 
-  // Current over prediction status & streak
-  const openPred = match?.openPrediction;
-  const openPredMine = openPred
-    ? myPredictions.find((p) => p.innings === openPred.innings && p.over === openPred.over)
-    : undefined;
-
   const streak = useMemo(() => {
     let s = 0;
     for (const p of myPredictions.filter((x) => x.scored && !x.voided)) {
@@ -607,787 +606,232 @@ export default function App() {
     return s;
   }, [myPredictions]);
 
-  const headerScore = useMemo(() => {
-    if (match) {
-      return {
-        battingTeam: match.battingTeam,
-        bowlingTeam: match.bowlingTeam,
-        cycle: match.cycle,
-        runs: match.runs,
-        wickets: match.wickets,
-        overs: match.overs,
-        runRate: match.runRate,
-        target: match.target,
-        lastSeq: lastSeq || match.lastSeq,
-        offlineUpdatedAt: scorecardOfflineAt,
-      };
-    }
-    if (scorecard) {
-      const inn = scorecard.currentInnings === 2 ? scorecard.innings2 : scorecard.innings1;
-      return {
-        battingTeam: inn.battingTeam,
-        bowlingTeam: inn.bowlingTeam,
-        cycle: scorecard.cycle,
-        runs: inn.runs,
-        wickets: inn.wickets,
-        overs: inn.overs,
-        runRate: inn.runRate,
-        target: scorecard.target,
-        lastSeq: scorecard.lastSeq,
-        offlineUpdatedAt: scorecardOfflineAt || (!navigator.onLine ? scorecard.updatedAt : null),
-      };
-    }
-    return null;
-  }, [match, scorecard, lastSeq, scorecardOfflineAt]);
+  const activeInnings = useMemo(() => {
+    if (!scorecard) return null;
+    return scorecard.currentInnings === 2 ? scorecard.innings2 : scorecard.innings1;
+  }, [scorecard]);
+
+  const headerScore = useMemo<HeaderScoreModel | null>(() => {
+    const srcMatch = match;
+    const srcSc = scorecard;
+    if (!srcMatch && !srcSc) return null;
+
+    const inn1 = srcSc?.innings1 ?? null;
+    const inn2 = srcSc?.innings2 ?? null;
+    const isInn2 = (srcMatch?.innings ?? srcSc?.currentInnings ?? 1) === 2;
+    const runs = srcMatch?.runs ?? (isInn2 ? inn2?.runs : inn1?.runs) ?? 0;
+    const wickets = srcMatch?.wickets ?? (isInn2 ? inn2?.wickets : inn1?.wickets) ?? 0;
+    const overs = srcMatch?.overs ?? (isInn2 ? inn2?.overs : inn1?.overs) ?? '0.0';
+    const runRate = srcMatch?.runRate ?? (isInn2 ? inn2?.runRate : inn1?.runRate) ?? 0;
+    const target = srcMatch?.target ?? srcSc?.target ?? null;
+    const legalBalls = parseBallsFromOvers(overs);
+    const ballsLeft = isInn2 && target !== null ? Math.max(0, 120 - legalBalls) : null;
+    const needRuns = isInn2 && target !== null ? Math.max(0, target - runs) : null;
+    const requiredRate =
+      isInn2 && target !== null && ballsLeft !== null && ballsLeft > 0 && needRuns !== null
+        ? Math.round((needRuns / ballsLeft) * 6 * 100) / 100
+        : null;
+
+    return {
+      battingTeam: srcMatch?.battingTeam ?? (isInn2 ? 'Royal Challengers Bengaluru' : 'Mumbai Indians'),
+      bowlingTeam: srcMatch?.bowlingTeam ?? (isInn2 ? 'Mumbai Indians' : 'Royal Challengers Bengaluru'),
+      runs,
+      wickets,
+      overs,
+      runRate,
+      target,
+      requiredRate,
+      needRuns,
+      ballsLeft,
+      resultText: srcMatch?.resultText ?? srcSc?.resultText ?? null,
+      winProbability: srcMatch?.winProbability ?? srcSc?.winProbability ?? null,
+      offlineUpdatedAt:
+        scorecardOfflineAt || (!srcMatch && srcSc && !navigator.onLine ? srcSc.updatedAt : null),
+      inn1Score: inn1
+        ? { short: 'MI', score: `${inn1.runs}/${inn1.wickets}`, overs: inn1.overs }
+        : isInn2
+        ? null
+        : { short: 'MI', score: `${runs}/${wickets}`, overs },
+      inn2Score:
+        inn2 && (inn2.legalBalls > 0 || inn2.runs > 0 || isInn2)
+          ? { short: 'RCB', score: `${isInn2 ? runs : inn2.runs}/${isInn2 ? wickets : inn2.wickets}`, overs: isInn2 ? overs : inn2.overs }
+          : null,
+    };
+  }, [match, scorecard, scorecardOfflineAt]);
 
   return (
-    <div className="min-h-screen bg-stadium-950 text-emerald-50">
-      {/* Screen-reader live region for wickets, boundaries & over completions */}
+    <div className="min-h-screen bg-slate-950 text-slate-50">
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
 
-      {/* Sticky Scoreboard */}
-      <header className="sticky top-0 z-30 border-b border-emerald-900/70 bg-stadium-950/95 backdrop-blur">
-        <div className="mx-auto max-w-3xl px-3 py-2.5 sm:px-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-xs font-extrabold text-white">
-                KB
-              </span>
-              <h1 className="truncate text-sm font-bold text-white sm:text-base">
-                Krikbuzz Live
-              </h1>
-              <span className="hidden rounded-full border border-emerald-700/60 bg-stadium-900 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300 sm:inline-block">
-                Simulated match
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                  wsStatus === 'live'
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : wsStatus === 'offline'
-                    ? 'bg-rose-500/20 text-rose-200'
-                    : 'bg-amber-500/20 text-amber-200'
-                }`}
-              >
-                {wsStatus === 'offline' ? <WifiOff className="h-3 w-3" /> : <Wifi className="h-3 w-3" />}
-                {wsStatus === 'live' ? 'Live' : wsStatus === 'offline' ? 'Offline' : 'Reconnecting'}
-              </span>
-            </div>
+      <ScoreHeader
+        headerScore={headerScore}
+        scorecard={scorecard}
+        loading={loading}
+        wsStatus={wsStatus}
+        user={user}
+        pushEnabled={pushEnabled}
+        pushSubscribed={pushSubscribed}
+        tabs={TABS}
+        activeTab={activeTab}
+        offlineLabel="Offline — last updated at"
+        onSelectTab={setActiveTab}
+        onTabKeyDown={handleTabKeyDown}
+        onTogglePush={() => void togglePush()}
+        onOpenAuth={() => setAuthOpen(true)}
+        onLogout={handleLogout}
+      />
 
-            <div className="flex items-center gap-1.5">
-              {pushEnabled && (
+      <main className="mx-auto max-w-5xl px-3 py-3 sm:px-4">
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+          {/* Primary Column */}
+          <div className="min-w-0 space-y-3">
+            {loadError && (
+              <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-100">
+                <span>{loadError}</span>
                 <button
                   type="button"
-                  onClick={() => void togglePush()}
-                  aria-label={pushSubscribed ? 'Disable wicket push alerts' : 'Enable wicket push alerts'}
-                  className="rounded-lg border border-emerald-900 bg-stadium-900 p-1.5 text-emerald-200 hover:bg-stadium-800"
+                  onClick={() => void fetchMatchAndScorecard()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 font-medium text-white"
                 >
-                  {pushSubscribed ? <Bell className="h-4 w-4 text-emerald-400" /> : <BellOff className="h-4 w-4" />}
+                  <RefreshCw className="h-3 w-3" /> Retry
                 </button>
-              )}
-              {user ? (
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-900 bg-stadium-900 px-2.5 py-1.5 text-xs font-medium text-emerald-100 hover:bg-stadium-800"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="max-w-[70px] truncate">{user.name}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setAuthOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
-                >
-                  <LogIn className="h-3.5 w-3.5" />
-                  Sign in
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Score line (falls back to cached scorecard offline) */}
-          {headerScore ? (
-            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-emerald-900/50 bg-stadium-900 px-3 py-2">
-              <div className="min-w-0">
-                <p className="truncate text-xs text-emerald-200/80">
-                  {headerScore.battingTeam} vs {headerScore.bowlingTeam} · Cycle #{headerScore.cycle}
-                </p>
-                <div className="mt-0.5 flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-extrabold tracking-tight text-white">
-                    {headerScore.runs}/{headerScore.wickets}
-                  </span>
-                  <span className="font-mono text-xs text-emerald-300">({headerScore.overs} ov)</span>
-                  <span className="text-xs text-emerald-200/70">RR {headerScore.runRate}</span>
-                </div>
-                {headerScore.offlineUpdatedAt && (
-                  <p className="mt-0.5 text-[11px] text-amber-300">
-                    Offline — last updated at {new Date(headerScore.offlineUpdatedAt).toLocaleTimeString()}
-                  </p>
-                )}
-              </div>
-              <div className="text-right text-[11px] text-emerald-200/80">
-                {headerScore.target !== null && (
-                  <p className="font-semibold text-amber-300">Target {headerScore.target}</p>
-                )}
-                <p className="font-mono text-emerald-300/70">seq #{headerScore.lastSeq}</p>
-              </div>
-            </div>
-          ) : loading ? (
-            <div className="mt-2 h-14 animate-pulse rounded-xl bg-stadium-900" />
-          ) : null}
-
-          {/* Tabs (keyboard navigable with ArrowLeft / ArrowRight) */}
-          <nav
-            role="tablist"
-            aria-label="Match sections"
-            className="mt-2 grid grid-cols-5 gap-1"
-          >
-            {TABS.map((t, idx) => {
-              const Icon = t.icon;
-              const selected = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  id={`tab-${t.id}`}
-                  role="tab"
-                  type="button"
-                  aria-selected={selected}
-                  aria-controls={`panel-${t.id}`}
-                  tabIndex={selected ? 0 : -1}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition ${
-                    selected
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-stadium-900/70 text-emerald-200/75 hover:bg-stadium-800 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-3xl space-y-3 px-3 py-3 sm:px-4">
-        {loadError && (
-          <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-100">
-            <span>{loadError}</span>
-            <button
-              type="button"
-              onClick={() => void fetchMatchAndScorecard()}
-              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 font-medium text-white"
-            >
-              <RefreshCw className="h-3 w-3" /> Retry
-            </button>
-          </div>
-        )}
-
-        {wsStatus === 'reconnecting' && (
-          <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            Reconnecting to live feed… missed balls will replay automatically in order.
-          </div>
-        )}
-
-        {catchup && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
-            <span>
-              <strong>Since you left:</strong> {catchup.runs} runs, {catchup.wickets} wicket
-              {catchup.wickets === 1 ? '' : 's'} ({catchup.ballsCount} balls replayed).
-            </span>
-            <button
-              type="button"
-              onClick={() => setCatchup(null)}
-              className="rounded px-2 py-0.5 text-emerald-300 hover:bg-emerald-900/50"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Admin controls */}
-        {user?.role === 'admin' && (
-          <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-stadium-900 p-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-              <Shield className="h-4 w-4" /> Admin Controls
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={simBusy}
-                onClick={() => void triggerSimulate(1)}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60"
-              >
-                <Play className="h-3 w-3" /> Simulate 1
-              </button>
-              <button
-                type="button"
-                disabled={simBusy}
-                onClick={() => void triggerSimulate(6)}
-                className="rounded-lg bg-amber-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-60"
-              >
-                Simulate 6
-              </button>
-              <button
-                type="button"
-                onClick={() => void toggleOpsPanel()}
-                className="rounded-lg border border-amber-500/40 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-stadium-800"
-              >
-                {opsOpen ? 'Hide Ops' : 'Ops'}
-              </button>
-            </div>
-            {simFeedback && <p className="w-full text-[11px] text-amber-200/90">{simFeedback}</p>}
-            {opsOpen && opsData && (
-              <div className="grid w-full grid-cols-2 gap-2 rounded-lg bg-stadium-950 p-2.5 text-[11px] sm:grid-cols-4">
-                <div>
-                  <span className="text-emerald-300/60">Fans</span>
-                  <p className="font-mono font-bold text-white">{opsData.ws?.connectedClients ?? 0}</p>
-                </div>
-                <div>
-                  <span className="text-emerald-300/60">Broadcast</span>
-                  <p className="font-mono font-bold text-white">{opsData.ws?.lastBroadcastMs ?? 0}ms</p>
-                </div>
-                <div>
-                  <span className="text-emerald-300/60">AI Calls</span>
-                  <p className="font-mono font-bold text-white">
-                    {opsData.llm?.callsToday ?? 0}/{opsData.llm?.dailyLimit ?? 500}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-emerald-300/60">Uptime</span>
-                  <p className="font-mono font-bold text-white">{opsData.uptimeSeconds ?? 0}s</p>
-                </div>
               </div>
             )}
-          </section>
-        )}
 
-        {/* TAB 1: LIVE */}
-        {activeTab === 'live' && (
-          <div id="panel-live" role="tabpanel" aria-labelledby="tab-live" className="space-y-3">
-            {/* Emoji reaction strip */}
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-900/50 bg-stadium-900 px-3 py-2">
-              <div className="flex items-center gap-1.5">
-                {REACTIONS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => void sendReaction(em)}
-                    aria-label={`Send reaction ${em}`}
-                    className="rounded-lg border border-emerald-900 bg-stadium-950 px-2.5 py-1 text-sm hover:bg-stadium-800"
-                  >
-                    {em}
-                  </button>
-                ))}
+            {wsStatus === 'reconnecting' && (
+              <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                Reconnecting to live feed… missed balls will replay automatically in order.
               </div>
-              {reactionBurst && (
-                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-bold text-emerald-300">
-                  {reactionBurst}
+            )}
+
+            {catchup && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+                <span>
+                  <strong>Since you left:</strong> {catchup.runs} runs, {catchup.wickets} wicket
+                  {catchup.wickets === 1 ? '' : 's'} ({catchup.ballsCount} balls replayed).
                 </span>
-              )}
-            </div>
-
-            {latestSummary && (
-              <section className="rounded-xl border border-emerald-600/40 bg-emerald-950/40 p-3">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                  Innings {latestSummary.innings} Summary
-                </h2>
-                <p className="mt-1 text-sm text-emerald-50">{latestSummary.text}</p>
-              </section>
-            )}
-
-            {/* Recent balls strip */}
-            {balls.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                {balls.slice(0, 12).map((b) => (
-                  <span
-                    key={b.seq}
-                    title={`${Math.max(0, b.over - 1)}.${b.ball}${b.extras.type === 'wide' ? ' (wd)' : b.extras.type === 'no_ball' ? ' (nb)' : ''} ${b.batter}`}
-                    className={`inline-flex h-8 min-w-[2rem] shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-xs ${ballChipStyle(b)}`}
-                  >
-                    {ballChipLabel(b)}
-                  </span>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setCatchup(null)}
+                  className="rounded px-2 py-0.5 text-emerald-300 hover:bg-emerald-900/50"
+                >
+                  Dismiss
+                </button>
               </div>
             )}
 
-            {/* Commentary feed */}
-            <section className="rounded-xl border border-emerald-900/50 bg-stadium-900">
-              <div className="border-b border-emerald-900/50 px-3 py-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                  Ball-by-ball Commentary
-                </h2>
-              </div>
-              {loading && balls.length === 0 ? (
-                <div className="space-y-2 p-3">
-                  <div className="h-12 animate-pulse rounded-lg bg-stadium-800" />
-                  <div className="h-12 animate-pulse rounded-lg bg-stadium-800" />
-                </div>
-              ) : balls.length === 0 ? (
-                <p className="p-4 text-center text-sm text-emerald-200/70">
-                  Waiting for the first ball of the match…
-                </p>
-              ) : (
-                <ul className="divide-y divide-emerald-900/40">
-                  {balls.slice(0, 25).map((b) => (
-                    <li key={b.seq} className="flex items-start gap-2.5 p-3">
-                      <span
-                        className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[11px] ${ballChipStyle(b)}`}
-                      >
-                        {ballChipLabel(b)}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300/80">
-                          <span className="font-mono font-semibold">
-                            {Math.max(0, b.over - 1)}.{b.ball}
-                            {b.extras.type === 'wide'
-                              ? ' (wd)'
-                              : b.extras.type === 'no_ball'
-                              ? ' (nb)'
-                              : ''}{' '}
-                            · {b.batter}
-                          </span>
-                          <span className="font-mono">
-                            {b.score.runs}/{b.score.wickets}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-sm leading-snug text-emerald-50">{b.commentary}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-        )}
-
-        {/* TAB 2: SCORECARD */}
-        {activeTab === 'scorecard' && (
-          <div id="panel-scorecard" role="tabpanel" aria-labelledby="tab-scorecard" className="space-y-3">
-            {scorecardOfflineAt && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                Offline — last updated at {new Date(scorecardOfflineAt).toLocaleTimeString()}
-              </div>
+            {user?.role === 'admin' && (
+              <AdminBar
+                simBusy={simBusy}
+                simFeedback={simFeedback}
+                opsOpen={opsOpen}
+                opsData={opsData}
+                onSimulate={(c) => void triggerSimulate(c)}
+                onToggleOps={() => void toggleOpsPanel()}
+              />
             )}
-            {!scorecard ? (
-              <p className="rounded-xl bg-stadium-900 p-4 text-center text-sm text-emerald-200/70">
-                Scorecard is loading…
-              </p>
-            ) : (
-              <>
-                <OverCharts
-                  innings1Overs={scorecard.innings1.overSummaries}
-                  innings2Overs={scorecard.innings2.overSummaries}
-                  activeInnings={scorecard.currentInnings}
-                />
-                {[scorecard.innings1, scorecard.innings2].map((inn) => {
-                  if (inn.innings === 2 && inn.legalBalls === 0 && inn.runs === 0) return null;
-                  return (
-                    <section
-                      key={inn.innings}
-                      className="overflow-hidden rounded-xl border border-emerald-900/50 bg-stadium-900"
-                    >
-                      <div className="flex items-center justify-between border-b border-emerald-900/50 bg-stadium-850 px-3 py-2">
-                        <h2 className="text-sm font-bold text-white">
-                          {inn.battingTeam} (Inn {inn.innings})
-                        </h2>
-                        <span className="font-mono text-sm font-bold text-emerald-300">
-                          {inn.runs}/{inn.wickets} ({inn.overs})
-                        </span>
-                      </div>
 
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
-                          <thead className="border-b border-emerald-900/40 text-emerald-300/80">
-                            <tr>
-                              <th className="px-3 py-2">Batter</th>
-                              <th className="px-2 py-2 text-right">R</th>
-                              <th className="px-2 py-2 text-right">B</th>
-                              <th className="px-2 py-2 text-right">4s</th>
-                              <th className="px-2 py-2 text-right">6s</th>
-                              <th className="px-3 py-2 text-right">SR</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-emerald-900/30">
-                            {inn.batters.map((b) => (
-                              <tr key={b.name}>
-                                <td className="px-3 py-1.5">
-                                  <span className="font-medium text-white">
-                                    {b.name}
-                                    {!b.out && b.name === inn.striker ? ' *' : ''}
-                                  </span>
-                                  <p className="text-[11px] text-emerald-200/60">
-                                    {b.out ? b.dismissal : 'not out'}
-                                  </p>
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono font-bold text-white">
-                                  {b.runs}
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono text-emerald-200/80">
-                                  {b.balls}
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono text-emerald-200/80">
-                                  {b.fours}
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono text-emerald-200/80">
-                                  {b.sixes}
-                                </td>
-                                <td className="px-3 py-1.5 text-right font-mono text-emerald-200/80">
-                                  {b.strikeRate}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+            {activeTab === 'live' && (
+              <LiveTab
+                activeInnings={activeInnings}
+                balls={balls}
+                loading={loading}
+                latestSummary={latestSummary}
+                winProbHistory={winProbHistory}
+                reactionBurst={reactionBurst}
+                onReaction={(em) => void sendReaction(em)}
+              />
+            )}
 
-                      <div className="border-t border-emerald-900/40 px-3 py-2 text-[11px] text-emerald-200/80">
-                        Extras: <strong>{inn.extras.total}</strong> (wd {inn.extras.wides}, nb{' '}
-                        {inn.extras.noBalls}, b {inn.extras.byes}, lb {inn.extras.legByes})
-                      </div>
+            {activeTab === 'scorecard' && (
+              <ScorecardTab scorecard={scorecard} scorecardOfflineAt={scorecardOfflineAt} />
+            )}
 
-                      <div className="overflow-x-auto border-t border-emerald-900/40">
-                        <table className="w-full text-left text-xs">
-                          <thead className="border-b border-emerald-900/40 text-emerald-300/80">
-                            <tr>
-                              <th className="px-3 py-2">Bowler</th>
-                              <th className="px-2 py-2 text-right">O</th>
-                              <th className="px-2 py-2 text-right">R</th>
-                              <th className="px-2 py-2 text-right">W</th>
-                              <th className="px-3 py-2 text-right">Econ</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-emerald-900/30">
-                            {inn.bowlers.map((bw) => (
-                              <tr key={bw.name}>
-                                <td className="px-3 py-1.5 font-medium text-white">{bw.name}</td>
-                                <td className="px-2 py-1.5 text-right font-mono">{bw.overs}</td>
-                                <td className="px-2 py-1.5 text-right font-mono">
-                                  {bw.runsConceded}
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono font-bold text-emerald-300">
-                                  {bw.wickets}
-                                </td>
-                                <td className="px-3 py-1.5 text-right font-mono">{bw.economy}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-                  );
-                })}
-              </>
+            {activeTab === 'info' && <MatchInfoTab matchId={matchId} />}
+
+            {activeTab === 'predict' && (
+              <PredictTab
+                match={match}
+                user={user}
+                myPredictions={myPredictions}
+                leaderboard={leaderboard}
+                predictBusy={predictBusy}
+                predictMsg={predictMsg}
+                streak={streak}
+                onSubmit={(b) => void submitPrediction(b)}
+                onOpenAuth={() => setAuthOpen(true)}
+              />
+            )}
+
+            {activeTab === 'chat' && (
+              <ChatTab
+                messages={chatMessages}
+                user={user}
+                text={chatText}
+                busy={chatBusy}
+                error={chatError}
+                onTextChange={setChatText}
+                onSubmit={submitChat}
+                onOpenAuth={() => setAuthOpen(true)}
+              />
+            )}
+
+            {activeTab === 'ask' && (
+              <AskTab
+                user={user}
+                question={askQuestion}
+                history={askHistory}
+                busy={askBusy}
+                error={askError}
+                listening={listening}
+                speechSupported={speechSupported}
+                onQuestionChange={setAskQuestion}
+                onToggleVoice={toggleVoiceInput}
+                onSubmit={submitAsk}
+                onOpenAuth={() => setAuthOpen(true)}
+              />
             )}
           </div>
-        )}
 
-        {/* TAB 3: PREDICT */}
-        {activeTab === 'predict' && (
-          <div id="panel-predict" role="tabpanel" aria-labelledby="tab-predict" className="space-y-3">
-            <section className="rounded-xl border border-emerald-900/50 bg-stadium-900 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-bold text-white">Predict Next Over Runs</h2>
-                  <p className="text-xs text-emerald-200/75">
-                    10 pts exact · 3 pts adjacent bucket · 0 pts otherwise
-                  </p>
-                </div>
-                {streak > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-300">
-                    <Flame className="h-3.5 w-3.5" /> {streak} streak
-                  </span>
-                )}
-              </div>
+          {/* Desktop Sidebar */}
+          <aside className="hidden space-y-3 lg:block">
+            <WinProbChart points={winProbHistory} />
 
-              {openPred ? (
-                <div className="mt-3 rounded-xl border border-emerald-800/60 bg-stadium-950 p-3">
-                  <p className="text-xs text-emerald-300">
-                    Open for prediction: <strong>Innings {openPred.innings}, Over {openPred.over}</strong>
-                  </p>
-
-                  {!user ? (
-                    <button
-                      type="button"
-                      onClick={() => setAuthOpen(true)}
-                      className="mt-3 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
-                    >
-                      Sign in to place prediction
-                    </button>
-                  ) : openPredMine ? (
-                    <p className="mt-2 rounded-lg bg-emerald-500/15 px-3 py-2 text-xs text-emerald-200">
-                      Locked in: <strong>{openPredMine.bucket}</strong> runs for over {openPredMine.over}.
-                    </p>
-                  ) : (
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      {BUCKETS.map((b) => (
-                        <button
-                          key={b}
-                          type="button"
-                          disabled={predictBusy}
-                          onClick={() => void submitPrediction(b)}
-                          className="rounded-xl border border-emerald-700 bg-stadium-850 py-3 font-mono text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-60"
-                        >
-                          {b}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {predictMsg && (
-                    <p
-                      role="status"
-                      className={`mt-2 rounded-lg px-3 py-2 text-xs ${
-                        predictMsg.kind === 'ok'
-                          ? 'bg-emerald-500/15 text-emerald-200'
-                          : 'bg-rose-500/15 text-rose-200'
-                      }`}
-                    >
-                      {predictMsg.text}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <p className="mt-2 text-sm text-emerald-200/70">No open prediction right now.</p>
-              )}
-            </section>
-
-            {/* My recent predictions */}
-            {user && (
-              <section className="rounded-xl border border-emerald-900/50 bg-stadium-900 p-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                  My Predictions (Cycle #{match?.cycle ?? 1})
+            <section className="rounded-xl border border-slate-800 bg-slate-900 p-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Leaderboard
                 </h3>
-                {myPredictions.length === 0 ? (
-                  <p className="mt-2 text-xs text-emerald-200/70">No predictions placed yet in this cycle.</p>
-                ) : (
-                  <ul className="mt-2 divide-y divide-emerald-900/40 text-xs">
-                    {myPredictions.slice(0, 8).map((p) => (
-                      <li key={p.id} className="flex items-center justify-between py-2">
-                        <span>
-                          Inn {p.innings} Over {p.over} · <strong className="font-mono">{p.bucket}</strong>
-                        </span>
-                        <span className="font-mono">
-                          {p.voided
-                            ? 'Void'
-                            : p.scored
-                            ? `${p.actualRuns} runs → +${p.points} pts`
-                            : 'Pending'}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
-
-            {/* Leaderboard */}
-            <section className="rounded-xl border border-emerald-900/50 bg-stadium-900 p-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                Leaderboard
-              </h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('predict')}
+                  className="text-[11px] text-emerald-400 hover:underline"
+                >
+                  Predict
+                </button>
+              </div>
               {leaderboard.length === 0 ? (
-                <p className="mt-2 text-xs text-emerald-200/70">
-                  No scored predictions yet. Points appear once an over completes.
+                <p className="mt-2 text-xs text-slate-400">
+                  No scored predictions yet.
                 </p>
               ) : (
-                <ol className="mt-2 divide-y divide-emerald-900/40 text-xs">
-                  {leaderboard.map((entry) => (
-                    <li key={entry.userId} className="flex items-center justify-between py-2">
-                      <div className="flex items-center gap-2">
-                        <span className="w-6 font-mono font-bold text-emerald-300">
-                          #{entry.rank}
-                        </span>
-                        <span className="font-medium text-white">{entry.name}</span>
-                      </div>
-                      <div className="font-mono text-emerald-200">
-                        <strong className="text-white">{entry.points}</strong> pts ({entry.correct}/
-                        {entry.total})
-                      </div>
+                <ol className="mt-2 divide-y divide-slate-800 text-xs">
+                  {leaderboard.slice(0, 5).map((entry) => (
+                    <li key={entry.userId} className="flex items-center justify-between py-1.5">
+                      <span className="truncate text-slate-200">
+                        <strong className="mr-1.5 font-mono text-emerald-400">#{entry.rank}</strong>
+                        {entry.name}
+                      </span>
+                      <span className="font-mono font-semibold text-white">{entry.points}</span>
                     </li>
                   ))}
                 </ol>
               )}
             </section>
-          </div>
-        )}
-
-        {/* TAB 4: CHAT */}
-        {activeTab === 'chat' && (
-          <div id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" className="space-y-3">
-            <section className="flex flex-col rounded-xl border border-emerald-900/50 bg-stadium-900">
-              <div className="border-b border-emerald-900/50 px-3 py-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                  Fan Chat (Moderated)
-                </h2>
-              </div>
-              <div className="max-h-96 min-h-[16rem] space-y-2 overflow-y-auto p-3">
-                {chatMessages.length === 0 ? (
-                  <p className="py-10 text-center text-xs text-emerald-200/70">
-                    No messages yet. Say hello to fellow fans!
-                  </p>
-                ) : (
-                  chatMessages.map((m) => (
-                    <div key={m.id} className="rounded-lg bg-stadium-950 px-3 py-2">
-                      <div className="flex items-baseline justify-between gap-2 text-[11px]">
-                        <span className="font-semibold text-emerald-300">{m.userName}</span>
-                        <span className="text-emerald-200/50">
-                          {new Date(m.createdAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 break-words text-sm text-emerald-50">{m.text}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-              <form onSubmit={submitChat} className="border-t border-emerald-900/50 p-2.5">
-                {chatError && (
-                  <p role="alert" className="mb-2 rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-xs text-rose-200">
-                    {chatError}
-                  </p>
-                )}
-                {user ? (
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="chat-input" className="sr-only">
-                      Chat message
-                    </label>
-                    <input
-                      id="chat-input"
-                      type="text"
-                      maxLength={200}
-                      value={chatText}
-                      onChange={(e) => setChatText(e.target.value)}
-                      placeholder="Write a message (1–200 chars)…"
-                      className="min-w-0 flex-1 rounded-xl border border-emerald-900 bg-stadium-950 px-3 py-2 text-sm text-white placeholder-emerald-200/40"
-                    />
-                    <button
-                      type="submit"
-                      disabled={chatBusy || !chatText.trim()}
-                      aria-label="Send chat message"
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50"
-                    >
-                      <Send className="h-4 w-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setAuthOpen(true)}
-                    className="w-full rounded-xl border border-emerald-700 bg-stadium-850 py-2 text-xs font-medium text-emerald-200 hover:bg-stadium-800"
-                  >
-                    Sign in to join fan chat
-                  </button>
-                )}
-              </form>
-            </section>
-          </div>
-        )}
-
-        {/* TAB 5: ASK */}
-        {activeTab === 'ask' && (
-          <div id="panel-ask" role="tabpanel" aria-labelledby="tab-ask" className="space-y-3">
-            <section className="rounded-xl border border-emerald-900/50 bg-stadium-900 p-3">
-              <h2 className="text-sm font-bold text-white">Ask the Match</h2>
-              <p className="mt-0.5 text-xs text-emerald-200/75">
-                Grounded answers computed directly from live ball data.
-              </p>
-
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {[
-                  'What is the score?',
-                  'Who is the top scorer?',
-                  'Who is the top wicket taker?',
-                  'Extras summary',
-                ].map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => setAskQuestion(prompt)}
-                    className="rounded-full border border-emerald-800 bg-stadium-950 px-2.5 py-1 text-[11px] text-emerald-200 hover:bg-stadium-800"
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-
-              <form onSubmit={submitAsk} className="mt-3 space-y-2">
-                {user ? (
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="ask-input" className="sr-only">
-                      Ask a match question
-                    </label>
-                    <input
-                      id="ask-input"
-                      type="text"
-                      value={askQuestion}
-                      onChange={(e) => setAskQuestion(e.target.value)}
-                      placeholder="e.g. Runs in over 1?"
-                      className="min-w-0 flex-1 rounded-xl border border-emerald-900 bg-stadium-950 px-3 py-2 text-sm text-white placeholder-emerald-200/40"
-                    />
-                    {speechSupported && (
-                      <button
-                        type="button"
-                        onClick={toggleVoiceInput}
-                        aria-label={listening ? 'Stop voice input' : 'Speak question'}
-                        className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
-                          listening
-                            ? 'border-rose-500 bg-rose-600 text-white'
-                            : 'border-emerald-800 bg-stadium-950 text-emerald-200 hover:bg-stadium-800'
-                        }`}
-                      >
-                        {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                      </button>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={askBusy || !askQuestion.trim()}
-                      className="rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                    >
-                      {askBusy ? '…' : 'Ask'}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setAuthOpen(true)}
-                    className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
-                  >
-                    Sign in to ask questions
-                  </button>
-                )}
-
-                {askError && (
-                  <p role="alert" className="rounded-lg bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
-                    {askError}
-                  </p>
-                )}
-              </form>
-
-              <div className="mt-4 space-y-2">
-                {askHistory.length === 0 ? (
-                  <p className="text-center text-xs text-emerald-200/60">
-                    Ask a question about scores, players, overs, boundaries, or extras.
-                  </p>
-                ) : (
-                  askHistory.map((item, i) => (
-                    <div key={i} className="rounded-xl border border-emerald-900/50 bg-stadium-950 p-3 text-xs">
-                      <p className="font-semibold text-emerald-300">Q: {item.q}</p>
-                      <p className="mt-1 text-sm text-emerald-50">{item.a}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
-        )}
+          </aside>
+        </div>
       </main>
 
       <AuthModal

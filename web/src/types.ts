@@ -7,6 +7,35 @@ export interface User {
   role: UserRole;
 }
 
+export interface BallDetails {
+  deliveryType: string;
+  line: string;
+  length: string;
+  speedKph: number;
+  shot: string;
+  fieldArea: string;
+  fielder: string | null;
+}
+
+export interface WinProbability {
+  teamA: number;
+  teamB: number;
+  teamAShort: string;
+  teamBShort: string;
+  deltaA: number;
+  deltaB: number;
+  MI: number;
+  RCB: number;
+}
+
+export interface WinProbPoint {
+  seq: number;
+  innings: 1 | 2;
+  overLabel: string;
+  teamA: number;
+  teamB: number;
+}
+
 export interface BatterStats {
   name: string;
   runs: number;
@@ -70,6 +99,7 @@ export interface InningsState {
   partnershipBalls: number;
   fours: number;
   sixes: number;
+  lastWicket: FallOfWicket | null;
 }
 
 export interface MatchSummary {
@@ -91,7 +121,8 @@ export interface MatchSummary {
   resultText: string | null;
   batters: BatterStats[];
   bowler: BowlerStats | null;
-  openPrediction: { innings: 1 | 2; over: number };
+  winProbability: WinProbability | null;
+  openPrediction: { cycle?: number; innings: 1 | 2; over: number };
 }
 
 export interface ScorecardData {
@@ -103,9 +134,11 @@ export interface ScorecardData {
   target: number | null;
   winner: string | null;
   resultText: string | null;
-  openPrediction: { innings: 1 | 2; over: number };
+  openPrediction: { cycle?: number; innings: 1 | 2; over: number };
   innings1: InningsState;
   innings2: InningsState;
+  winProbability: WinProbability | null;
+  winProbabilityHistory: WinProbPoint[];
   summaries: Array<{
     innings: number;
     highlights: Array<{ key: string; label: string; value: string }>;
@@ -138,6 +171,9 @@ export interface BallMessage {
     bowlingTeam: string;
   };
   commentary: string;
+  details?: BallDetails | null;
+  overSummary?: string | null;
+  winProbability?: WinProbability | null;
 }
 
 export interface ChatMessage {
@@ -178,6 +214,48 @@ export interface SummaryMessage {
   innings: 1 | 2;
   highlights: Array<{ key: string; label: string; value: string }>;
   text: string;
+}
+
+export interface VenueStatsReport {
+  available: boolean;
+  reason?: string;
+  venue: string;
+  source: string;
+  matchCount: number;
+  avgFirstInnings: number | null;
+  avgSecondInnings: number | null;
+  batFirstWins: number;
+  chasingWins: number;
+  highestTotal: number | null;
+  lowestTotal: number | null;
+  paceWickets: number;
+  spinWickets: number;
+  unknownWickets: number;
+  unknownBowlers: string[];
+  pitchDescription: string;
+  matches: Array<{
+    date: string;
+    teams: string[];
+    team1Score: string;
+    team2Score: string;
+    innings1Runs: number;
+    innings2Runs: number;
+    winner: string | null;
+    wonBy: 'bat_first' | 'chasing' | 'tie';
+    resultText: string;
+  }>;
+}
+
+export interface WeatherReport {
+  available: boolean;
+  status: 'ok' | 'unavailable';
+  venue: string;
+  source: string;
+  condition?: string;
+  temperatureC?: number;
+  humidityPct?: number;
+  rainChancePct?: number;
+  fetchedAt?: string;
 }
 
 export type WsEvent =

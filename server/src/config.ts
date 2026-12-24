@@ -69,7 +69,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     adminPassword,
     demoFanEmail: overrides.demoFanEmail ?? process.env.DEMO_FAN_EMAIL ?? 'fan@krikbuzz.local',
     demoFanPassword: overrides.demoFanPassword ?? process.env.DEMO_FAN_PASSWORD ?? 'FanPass123!',
-    simIntervalMs: overrides.simIntervalMs ?? Number(process.env.SIM_INTERVAL_MS ?? 2500),
+    simIntervalMs: overrides.simIntervalMs ?? Number(process.env.SIM_INTERVAL_MS ?? 6000),
     simEnabled: overrides.simEnabled ?? process.env.SIM_ENABLED !== 'false',
     geminiApiKey: overrides.geminiApiKey ?? (process.env.GEMINI_API_KEY || undefined),
     geminiModel: overrides.geminiModel ?? process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
