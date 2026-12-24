@@ -181,12 +181,13 @@ export function generateTemplateCommentary(ball: {
   scoreRuns: number;
   scoreWickets: number;
 }): string {
+  const completedOver = Math.max(0, ball.over - 1);
   const overLabel =
     ball.extraType === 'wide'
-      ? `${ball.over}.${ball.ball} (wd)`
+      ? `${completedOver}.${ball.ball} (wd)`
       : ball.extraType === 'no_ball'
-      ? `${ball.over}.${ball.ball} (nb)`
-      : `${ball.over}.${ball.ball}`;
+      ? `${completedOver}.${ball.ball} (nb)`
+      : `${completedOver}.${ball.ball}`;
   if (ball.isWicket) {
     const kind = ball.wicketKind ? ball.wicketKind.replace('_', ' ') : 'out';
     const dismissed = ball.dismissedBatter ?? ball.batter;
@@ -199,7 +200,14 @@ export function generateTemplateCommentary(ball: {
     return `${overLabel}: No-ball by ${ball.bowler}! ${ball.batter} picks up ${ball.batterRuns}, ${ball.totalRuns} total. Score ${ball.scoreRuns}/${ball.scoreWickets}.`;
   }
   if (ball.extraType === 'bye' || ball.extraType === 'leg_bye') {
-    const label = ball.extraType === 'bye' ? 'byes' : 'leg byes';
+    const label =
+      ball.extraType === 'bye'
+        ? ball.extraRuns === 1
+          ? 'bye'
+          : 'byes'
+        : ball.extraRuns === 1
+        ? 'leg bye'
+        : 'leg byes';
     return `${overLabel}: ${ball.extraRuns} ${label} off ${ball.bowler}. Score ${ball.scoreRuns}/${ball.scoreWickets}.`;
   }
   if (ball.batterRuns === 6) {
