@@ -4,38 +4,38 @@ import { answerMatchQuestion, REFUSAL_MESSAGE } from '../server/src/ai/askTools.
 
 function buildSampleState() {
   let state = createInitialState('demo', 1);
-  // Aarav Sharma faces ball 1: 4 runs
+  // Rohit Sharma faces ball 1: 4 runs
   state = applyDelivery(state, { batterRuns: 4 }, 1).state;
-  // Aarav faces ball 2: 6 runs
+  // Rohit faces ball 2: 6 runs
   state = applyDelivery(state, { batterRuns: 6 }, 2).state;
-  // Aarav faces ball 3: 1 run (rotates strike to Rohan Kulkarni)
+  // Rohit faces ball 3: 1 run (rotates strike to Ryan Rickelton)
   state = applyDelivery(state, { batterRuns: 1 }, 3).state;
-  // Rohan faces ball 4: 6 runs
+  // Ryan faces ball 4: 6 runs
   state = applyDelivery(state, { batterRuns: 6 }, 4).state;
-  // Rohan faces ball 5: 6 runs
+  // Ryan faces ball 5: 6 runs
   state = applyDelivery(state, { batterRuns: 6 }, 5).state;
-  // Rohan faces ball 6: wicket bowled
+  // Ryan faces ball 6: wicket bowled
   state = applyDelivery(state, { batterRuns: 0, isWicket: true, wicketKind: 'bowled' }, 6).state;
   return state;
 }
 
 describe('Fix 5: Ask the match routing and player-level accuracy', () => {
-  it('"how many runs has Aarav Sharma scored?" returns Aarav Sharma stats, not team score', async () => {
+  it('"how many runs has Rohit Sharma scored?" returns Rohit Sharma stats, not team score', async () => {
     const state = buildSampleState();
-    const res = await answerMatchQuestion('how many runs has Aarav Sharma scored?', state, null);
+    const res = await answerMatchQuestion('how many runs has Rohit Sharma scored?', state, null);
     expect(res.tool).toBe('get_player_stats');
-    expect(res.answer).toContain('Aarav Sharma');
+    expect(res.answer).toContain('Rohit Sharma');
     expect(res.answer).toContain('11 runs');
   });
 
-  it('"what did Virat Kohli score?" (and lowercase) states he is not in either team', async () => {
+  it('"what did Joe Root score?" (and lowercase) states he is not in either team', async () => {
     const state = buildSampleState();
-    const r1 = await answerMatchQuestion('what did Virat Kohli score?', state, null);
-    expect(r1.answer.toLowerCase()).toContain('virat kohli');
+    const r1 = await answerMatchQuestion('what did Joe Root score?', state, null);
+    expect(r1.answer.toLowerCase()).toContain('joe root');
     expect(r1.answer.toLowerCase()).toMatch(/not in|neither|couldn't find/);
 
-    const r2 = await answerMatchQuestion('what did virat kohli score?', state, null);
-    expect(r2.answer.toLowerCase()).toContain('virat kohli');
+    const r2 = await answerMatchQuestion('what did joe root score?', state, null);
+    expect(r2.answer.toLowerCase()).toContain('joe root');
     expect(r2.answer.toLowerCase()).toMatch(/not in|neither|couldn't find/);
   });
 
@@ -55,11 +55,11 @@ describe('Fix 5: Ask the match routing and player-level accuracy', () => {
     expect(res.answer).toMatch(/1 wicket/i);
   });
 
-  it('"who has hit the most sixes?" returns the player (Rohan Kulkarni), not team totals', async () => {
+  it('"who has hit the most sixes?" returns the player (Ryan Rickelton), not team totals', async () => {
     const state = buildSampleState();
     const res = await answerMatchQuestion('who has hit the most sixes?', state, null);
     expect(res.answer).not.toBe(REFUSAL_MESSAGE);
-    expect(res.answer).toContain('Rohan Kulkarni');
+    expect(res.answer).toContain('Ryan Rickelton');
     expect(res.answer).toContain('2');
   });
 });

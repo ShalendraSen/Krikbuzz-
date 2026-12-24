@@ -14,8 +14,8 @@ function makeBall(seq: number): PublicBallMessage {
     innings: 1,
     over: Math.min(20, Math.floor((seq - 1) / 6) + 1),
     ball: ((seq - 1) % 6) + 1,
-    batter: 'Aarav Sharma',
-    bowler: 'Anirudh Rao',
+    batter: 'Rohit Sharma',
+    bowler: 'Bhuvneshwar Kumar',
     runs: 1,
     extras: { type: null, runs: 0 },
     wicket: { isWicket: false, kind: null, batter: null },
@@ -26,10 +26,10 @@ function makeBall(seq: number): PublicBallMessage {
       runRate: 6,
       target: null,
       requiredRate: null,
-      battingTeam: 'Mumbai Mavericks',
-      bowlingTeam: 'Bengaluru Blazers',
+      battingTeam: 'Mumbai Indians',
+      bowlingTeam: 'Royal Challengers Bengaluru',
     },
-    commentary: `Ball ${seq}: Aarav Sharma works a neat single into the leg side off Anirudh Rao, keeping the scoreboard ticking steadily with smart rotation.`,
+    commentary: `Ball ${seq}: Rohit Sharma works a neat single into the leg side off Bhuvneshwar Kumar, keeping the scoreboard ticking steadily with smart rotation.`,
   };
 }
 

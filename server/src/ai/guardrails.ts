@@ -138,9 +138,13 @@ const ALLOWED_NON_PLAYER_CAPITALIZED = new Set([
   'third',
   'man',
   'mumbai',
-  'mavericks',
+  'indians',
+  'mi',
   'bengaluru',
-  'blazers',
+  'royal',
+  'challengers',
+  'rcb',
+  'chinnaswamy',
   'innings',
 ]);
 
@@ -165,7 +169,10 @@ export function hasDisallowedNumberWordOrMilestone(candidate: string): boolean {
 
 /**
  * Verifies that `candidate` does not mention any person name other than the ones listed
- * in `allowedPlayers` (neither other roster players nor external players like "Virat Kohli" / "Dhoni").
+ * in `allowedPlayers` (neither other roster players nor external players like "Joe Root" / "Dhoni").
+ * Handles shared surnames (e.g. Rohit Sharma vs Jitesh Sharma vs Suyash Sharma):
+ *  - Full-name check always rejects disallowed players sharing a surname with an allowed player.
+ *  - First-name check rejects "Jitesh" or "Suyash" when only "Rohit Sharma" is allowed.
  */
 export function hasOnlyAllowedPlayers(candidate: string, allowedPlayers: Set<string>): boolean {
   const lower = candidate.toLowerCase();
@@ -177,16 +184,19 @@ export function hasOnlyAllowedPlayers(candidate: string, allowedPlayers: Set<str
     }
   }
 
-  // 1. Reject any known roster player not present in this ball's data
+  // 1. Reject any known roster player not present in this ball's data (including shared surnames!)
   for (const known of ALL_PLAYER_NAMES) {
     const kl = known.toLowerCase();
     if (allowedLower.has(kl)) continue;
-    if (lower.includes(kl)) return false;
+    if (new RegExp(`\\b${kl.replace(/\s+/g, '\\s+')}\\b`, 'i').test(candidate)) return false;
     const parts = kl.split(/\s+/);
+    const firstName = parts[0];
     const lastName = parts[parts.length - 1];
+    if (firstName && firstName.length >= 3 && !allowedTokens.has(firstName)) {
+      if (new RegExp(`\\b${firstName}\\b`, 'i').test(candidate)) return false;
+    }
     if (lastName && lastName.length >= 4 && !allowedTokens.has(lastName)) {
-      const re = new RegExp(`\\b${lastName}\\b`, 'i');
-      if (re.test(candidate)) return false;
+      if (new RegExp(`\\b${lastName}\\b`, 'i').test(candidate)) return false;
     }
   }
 

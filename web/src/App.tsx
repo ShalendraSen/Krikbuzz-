@@ -658,6 +658,9 @@ export default function App() {
               <h1 className="truncate text-sm font-bold text-white sm:text-base">
                 Krikbuzz Live
               </h1>
+              <span className="hidden rounded-full border border-emerald-700/60 bg-stadium-900 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300 sm:inline-block">
+                Simulated match
+              </span>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                   wsStatus === 'live'

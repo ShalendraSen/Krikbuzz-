@@ -5,6 +5,7 @@ import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import type { AppConfig } from '../config.js';
 import type { DbClient, DbDatabase, QueryResult } from './types.js';
+import { MATCH_TITLE, TEAM_A, TEAM_B } from '../engine/teams.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -187,12 +188,46 @@ export async function runMigrations(db: DbDatabase): Promise<void> {
 }
 
 export async function seedDatabase(db: DbDatabase, config: AppConfig): Promise<void> {
-  await db.query(
-    `INSERT INTO matches (id, title, team_a, team_b, status, current_cycle, current_innings, next_open_innings, next_open_over, last_seq)
-     VALUES ($1, $2, $3, $4, 'live', 1, 1, 1, 1, 0)
-     ON CONFLICT (id) DO NOTHING`,
-    ['demo', 'Mumbai Mavericks vs Bengaluru Blazers', 'Mumbai Mavericks', 'Bengaluru Blazers'],
+  const existingMatch = await db.query<{
+    id: string;
+    team_a: string;
+    team_b: string;
+    current_cycle: number;
+    last_seq: number;
+  }>(
+    'SELECT id, team_a, team_b, current_cycle, last_seq FROM matches WHERE id = $1',
+    ['demo'],
   );
+
+  if (existingMatch.rows.length === 0) {
+    await db.query(
+      `INSERT INTO matches (id, title, team_a, team_b, status, current_cycle, current_innings, next_open_cycle, next_open_innings, next_open_over, last_seq)
+       VALUES ($1, $2, $3, $4, 'live', 1, 1, 1, 1, 1, 0)`,
+      ['demo', MATCH_TITLE, TEAM_A.name, TEAM_B.name],
+    );
+  } else {
+    const row = existingMatch.rows[0];
+    // When upgrading rosters from old fictional names to MI vs RCB, start a NEW cycle so names never mix.
+    // Invariant 2: NEVER reset last_seq!
+    if (row.team_a !== TEAM_A.name || row.team_b !== TEAM_B.name) {
+      const nextCycle = Number(row.last_seq) > 0 ? Number(row.current_cycle) + 1 : Number(row.current_cycle);
+      await db.query(
+        `UPDATE matches
+         SET title = $2,
+             team_a = $3,
+             team_b = $4,
+             status = 'live',
+             current_cycle = $5,
+             current_innings = 1,
+             next_open_cycle = $5,
+             next_open_innings = 1,
+             next_open_over = 1,
+             updated_at = NOW()
+         WHERE id = $1`,
+        ['demo', MATCH_TITLE, TEAM_A.name, TEAM_B.name, nextCycle],
+      );
+    }
+  }
 
   const adminEmail = config.adminEmail.trim().toLowerCase();
   const existingAdmin = await db.query<{ id: string | number; password_hash: string }>(

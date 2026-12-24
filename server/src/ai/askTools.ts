@@ -1,6 +1,7 @@
 import type { LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { BatterStats, BowlerStats, MatchState } from '../engine/types.js';
 import { computeRequiredRate, getActiveInnings, MAX_OVERS } from '../engine/matchEngine.js';
+import { ALL_PLAYER_NAMES, getSurnameCounts } from '../engine/teams.js';
 
 export const REFUSAL_MESSAGE = "I can't answer that from this match's data";
 
@@ -98,18 +99,32 @@ function collectAllBowlers(state: MatchState): BowlerStats[] {
   return [...state.innings1.bowlers, ...state.innings2.bowlers];
 }
 
-function findPlayerByQuery(state: MatchState, query: string) {
+function findPlayerByQuery(state: MatchState, query: string): {
+  ambiguous?: string[];
+  batter?: BatterStats;
+  bowler?: BowlerStats;
+} | null {
   const q = query.trim().toLowerCase();
   if (!q) return null;
 
   const batters = collectAllBatters(state);
   const bowlers = collectAllBowlers(state);
-  const batter =
-    batters.find((b) => b.name.toLowerCase() === q) ??
-    batters.find((b) => b.name.toLowerCase().includes(q));
-  const bowler =
-    bowlers.find((b) => b.name.toLowerCase() === q) ??
-    bowlers.find((b) => b.name.toLowerCase().includes(q));
+
+  // 1. Exact full-name match always wins (handles shared surnames cleanly!)
+  const exactBatter = batters.find((b) => b.name.toLowerCase() === q);
+  const exactBowler = bowlers.find((b) => b.name.toLowerCase() === q);
+  if (exactBatter || exactBowler) {
+    return { batter: exactBatter, bowler: exactBowler };
+  }
+
+  // 2. Check if query is a shared surname (e.g. "sharma" -> Rohit, Jitesh, Suyash)
+  const surnameMatches = getSurnameCounts().get(q);
+  if (surnameMatches && surnameMatches.length > 1) {
+    return { ambiguous: surnameMatches };
+  }
+
+  const batter = batters.find((b) => b.name.toLowerCase().includes(q));
+  const bowler = bowlers.find((b) => b.name.toLowerCase().includes(q));
 
   if (!batter && !bowler) return null;
   return { batter, bowler };
@@ -155,6 +170,9 @@ export function executeAskTool(
       const found = findPlayerByQuery(state, rawName);
       if (!found) {
         return `${rawName} is in neither team in this match's data.`;
+      }
+      if (found.ambiguous) {
+        return `Multiple players share the name "${rawName}": ${found.ambiguous.join(', ')}. Please ask with the full name.`;
       }
       const parts: string[] = [];
       if (found.batter) {
@@ -286,8 +304,10 @@ function extractQueriedPlayerName(question: string): string | null {
         lower === 'team' ||
         lower === 'mumbai' ||
         lower === 'bengaluru' ||
-        lower === 'mumbai mavericks' ||
-        lower === 'bengaluru blazers'
+        lower === 'mi' ||
+        lower === 'rcb' ||
+        lower === 'mumbai indians' ||
+        lower === 'royal challengers bengaluru'
       ) {
         return null;
       }
@@ -317,15 +337,31 @@ function routeWithRules(
     return { tool: 'get_top_wicket_taker', args: {} };
   }
 
-  // Check known active player names BEFORE generic team score/runs rules
+  // Check known roster full names FIRST (so shared surnames like "Rohit Sharma" vs "Jitesh Sharma" never collide)
   const allNames = new Set([
+    ...ALL_PLAYER_NAMES,
     ...collectAllBatters(state).map((b) => b.name),
     ...collectAllBowlers(state).map((b) => b.name),
   ]);
   for (const name of allNames) {
     const lower = name.toLowerCase();
+    if (new RegExp(`\\b${lower.replace(/\s+/g, '\\s+')}\\b`).test(q)) {
+      return { tool: 'get_player_stats', args: { playerName: name } };
+    }
+  }
+
+  // Shared surname-only mention (e.g. "sharma") -> disambiguate explicitly
+  for (const [surname, players] of getSurnameCounts().entries()) {
+    if (players.length > 1 && new RegExp(`\\b${surname}\\b`).test(q)) {
+      return { tool: 'get_player_stats', args: { playerName: surname } };
+    }
+  }
+
+  // Unique first name mention (e.g. "rohit", "virat", "bumrah")
+  for (const name of allNames) {
+    const lower = name.toLowerCase();
     const parts = lower.split(/\s+/);
-    if (q.includes(lower) || (parts.length > 1 && parts[0].length >= 4 && new RegExp(`\\b${parts[0]}\\b`).test(q))) {
+    if (parts.length > 1 && parts[0].length >= 4 && new RegExp(`\\b${parts[0]}\\b`).test(q)) {
       return { tool: 'get_player_stats', args: { playerName: name } };
     }
   }

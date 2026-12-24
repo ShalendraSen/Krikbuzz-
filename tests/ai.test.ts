@@ -57,8 +57,8 @@ describe('Phase 7: AI commentary, Ask the match, and innings summary guardrails'
     const ball = {
       over: 1,
       ball: 2,
-      batter: 'Aarav Sharma',
-      bowler: 'Anirudh Rao',
+      batter: 'Rohit Sharma',
+      bowler: 'Bhuvneshwar Kumar',
       runs: 4,
       extraRuns: 0,
       scoreRuns: 10,
@@ -66,15 +66,15 @@ describe('Phase 7: AI commentary, Ask the match, and innings summary guardrails'
     };
 
     expect(
-      validateBallCommentaryLine('Aarav Sharma cracks 4 off Anirudh Rao, now 10/0.', ball),
+      validateBallCommentaryLine('Rohit Sharma cracks 4 off Bhuvneshwar Kumar, now 10/0.', ball),
     ).toBe(true);
     // Invented number 50
     expect(
-      validateBallCommentaryLine('Aarav Sharma brings up his 50 off Anirudh Rao!', ball),
+      validateBallCommentaryLine('Rohit Sharma brings up his 50 off Bhuvneshwar Kumar!', ball),
     ).toBe(false);
     // Unknown player from roster (not in this ball's data)
     expect(
-      validateBallCommentaryLine('Vivaan Reddy applauds as Aarav Sharma hits 4.', ball),
+      validateBallCommentaryLine('Virat Kohli applauds as Rohit Sharma hits 4.', ball),
     ).toBe(false);
   });
 
