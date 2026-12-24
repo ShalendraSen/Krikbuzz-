@@ -73,6 +73,21 @@ export const ASK_TOOLS: ToolDefinition[] = [
     description: 'Get the current batting partnership runs and balls.',
     parameters: { type: 'object', properties: {} },
   },
+  {
+    name: 'get_wickets',
+    description: 'Get how many wickets have fallen in the active innings.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_most_sixes',
+    description: 'Get the batter who has hit the most sixes in the current cycle.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_most_fours',
+    description: 'Get the batter who has hit the most fours in the current cycle.',
+    parameters: { type: 'object', properties: {} },
+  },
 ];
 
 function collectAllBatters(state: MatchState): BatterStats[] {
@@ -138,7 +153,9 @@ export function executeAskTool(
       const rawName = String(args.playerName ?? '').trim();
       if (!rawName) return REFUSAL_MESSAGE;
       const found = findPlayerByQuery(state, rawName);
-      if (!found) return `I couldn't find stats for "${rawName}" in this match's data.`;
+      if (!found) {
+        return `${rawName} is in neither team in this match's data.`;
+      }
       const parts: string[] = [];
       if (found.batter) {
         const b = found.batter;
@@ -203,6 +220,29 @@ export function executeAskTool(
       return `Current partnership between ${inn.striker} and ${inn.nonStriker}: ${inn.partnershipRuns} runs off ${inn.partnershipBalls} balls.`;
     }
 
+    case 'get_wickets': {
+      const w = inn.wickets;
+      return `${w} wicket${w === 1 ? '' : 's'} ${w === 1 ? 'has' : 'have'} fallen in innings ${inn.innings} (${inn.battingTeam} are ${inn.runs}/${w} in ${inn.overs} overs).`;
+    }
+
+    case 'get_most_sixes': {
+      const sorted = collectAllBatters(state).sort(
+        (a, b) => b.sixes - a.sixes || b.runs - a.runs,
+      );
+      const top = sorted[0];
+      if (!top || top.sixes === 0) return 'No sixes have been hit yet in this match.';
+      return `${top.name} has hit the most sixes with ${top.sixes} six${top.sixes === 1 ? '' : 'es'}.`;
+    }
+
+    case 'get_most_fours': {
+      const sorted = collectAllBatters(state).sort(
+        (a, b) => b.fours - a.fours || b.runs - a.runs,
+      );
+      const top = sorted[0];
+      if (!top || top.fours === 0) return 'No fours have been hit yet in this match.';
+      return `${top.name} has hit the most fours with ${top.fours} four${top.fours === 1 ? '' : 's'}.`;
+    }
+
     default:
       return null;
   }
@@ -227,17 +267,48 @@ function isOutOfScopeOrInjection(question: string): boolean {
   return patterns.some((p) => p.test(q));
 }
 
+function extractQueriedPlayerName(question: string): string | null {
+  const cleaned = question.trim().replace(/[?!.]+$/g, '');
+  const patterns = [
+    /^how many runs (?:has|did|does)\s+([a-z][a-z\s'-]{1,40}?)\s+(?:score|scored|made|make)$/i,
+    /^what (?:did|has)\s+([a-z][a-z\s'-]{1,40}?)\s+(?:score|scored|make|made)$/i,
+    /^how (?:did|is)\s+([a-z][a-z\s'-]{1,40}?)\s+(?:do|doing|bat|batting|bowl|bowling|play|playing)$/i,
+    /^(?:stats|figures|runs) (?:for|of)\s+([a-z][a-z\s'-]{1,40})$/i,
+  ];
+  for (const re of patterns) {
+    const m = cleaned.match(re);
+    if (m?.[1]) {
+      const candidate = m[1].trim();
+      const lower = candidate.toLowerCase();
+      if (
+        lower === 'they' ||
+        lower === 'the team' ||
+        lower === 'team' ||
+        lower === 'mumbai' ||
+        lower === 'bengaluru' ||
+        lower === 'mumbai mavericks' ||
+        lower === 'bengaluru blazers'
+      ) {
+        return null;
+      }
+      return candidate;
+    }
+  }
+  return null;
+}
+
 function routeWithRules(
   question: string,
   state: MatchState,
 ): { tool: string; args: Record<string, unknown> } | null {
   const q = question.toLowerCase().trim();
 
-  if (/\b(required run rate|rrr|needed|runs needed|target)\b/.test(q)) {
-    return { tool: 'get_required_rate', args: {} };
+  // Check leaderboards for sixes / fours / top scorer / top wicket taker BEFORE team totals
+  if (/\bmost sixes\b|\bhighest sixes\b|\bwho.*hit.*six\b/.test(q)) {
+    return { tool: 'get_most_sixes', args: {} };
   }
-  if (/\b(run rate|crr|scoring rate)\b/.test(q)) {
-    return { tool: 'get_run_rate', args: {} };
+  if (/\bmost fours\b|\bhighest fours\b|\bwho.*hit.*four\b/.test(q)) {
+    return { tool: 'get_most_fours', args: {} };
   }
   if (/\b(top scorer|highest scorer|most runs|leading run)\b/.test(q)) {
     return { tool: 'get_top_scorer', args: {} };
@@ -245,13 +316,42 @@ function routeWithRules(
   if (/\b(top wicket|most wickets|highest wicket|leading wicket|best bowler)\b/.test(q)) {
     return { tool: 'get_top_wicket_taker', args: {} };
   }
+
+  // Check known active player names BEFORE generic team score/runs rules
+  const allNames = new Set([
+    ...collectAllBatters(state).map((b) => b.name),
+    ...collectAllBowlers(state).map((b) => b.name),
+  ]);
+  for (const name of allNames) {
+    const lower = name.toLowerCase();
+    const parts = lower.split(/\s+/);
+    if (q.includes(lower) || (parts.length > 1 && parts[0].length >= 4 && new RegExp(`\\b${parts[0]}\\b`).test(q))) {
+      return { tool: 'get_player_stats', args: { playerName: name } };
+    }
+  }
+
+  // Check explicit player-query syntax even for players NOT in either team (e.g. "what did virat kohli score?")
+  const queriedPlayer = extractQueriedPlayerName(question);
+  if (queriedPlayer) {
+    return { tool: 'get_player_stats', args: { playerName: queriedPlayer } };
+  }
+
+  if (/\b(required run rate|rrr|needed|runs needed|target)\b/.test(q)) {
+    return { tool: 'get_required_rate', args: {} };
+  }
+  if (/\b(run rate|crr|scoring rate)\b/.test(q)) {
+    return { tool: 'get_run_rate', args: {} };
+  }
   if (/\b(last wicket|recent wicket|latest wicket|who got out)\b/.test(q)) {
     return { tool: 'get_last_wicket', args: {} };
+  }
+  if (/\b(how many wickets|wickets have fallen|wickets fallen|wickets down|total wickets)\b/.test(q)) {
+    return { tool: 'get_wickets', args: {} };
   }
   if (/\b(extras|wides|no[- ]?balls|byes|leg[- ]?byes)\b/.test(q)) {
     return { tool: 'get_extras', args: {} };
   }
-  if (/\b(boundar|fours|sixes|how many 4s|how many 6s)\b/.test(q)) {
+  if (/\b(boundar\w*|fours|sixes|how many 4s|how many 6s)\b/.test(q)) {
     return { tool: 'get_boundaries', args: {} };
   }
   if (/\b(partnership|stand)\b/.test(q)) {
@@ -263,19 +363,6 @@ function routeWithRules(
   }
   if (/\b(score|what is the score|current score|how many runs)\b/.test(q)) {
     return { tool: 'get_score', args: {} };
-  }
-
-  // Direct player name lookup if any active batter/bowler name is mentioned
-  const allNames = new Set([
-    ...collectAllBatters(state).map((b) => b.name),
-    ...collectAllBowlers(state).map((b) => b.name),
-  ]);
-  for (const name of allNames) {
-    const lower = name.toLowerCase();
-    const parts = lower.split(/\s+/);
-    if (q.includes(lower) || (parts.length > 1 && parts[0].length >= 4 && q.includes(parts[0]))) {
-      return { tool: 'get_player_stats', args: { playerName: name } };
-    }
   }
 
   return null;
