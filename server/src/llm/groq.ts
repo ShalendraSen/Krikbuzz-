@@ -112,7 +112,8 @@ export class GroqProvider implements LLMProvider {
         {
           role: 'system',
           content:
-            'Return JSON {"lines": [{"seq": number, "line": "string"}]}. Never invent any number or player name not in that ball object.',
+            'Return JSON {"lines": [{"seq": number, "line": "string"}]}. Use style: "<Bowler> to <Batter>, <OUTCOME>! <Length> <line> at <speedKph> kph, <shot> <fieldArea>." ' +
+            'Never invent any number, milestone, or player name not in that ball object. Write FOUR only when batterRuns is 4, SIX only when batterRuns is 6. Max 350 chars.',
         },
         { role: 'user', content: JSON.stringify(balls) },
       ],

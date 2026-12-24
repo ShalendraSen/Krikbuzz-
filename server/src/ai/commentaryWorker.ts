@@ -58,12 +58,20 @@ export class CommentaryWorker {
       batter: ball.batter,
       bowler: ball.bowler,
       runs: ball.totalRuns,
+      batterRuns: ball.batterRuns,
       extraType: ball.extraType,
       extraRuns: ball.extraRuns,
       isWicket: ball.isWicket,
       wicketKind: ball.wicketKind,
       scoreRuns: ball.scoreRuns,
       scoreWickets: ball.scoreWickets,
+      deliveryType: ball.details?.deliveryType ?? null,
+      line: ball.details?.line ?? null,
+      length: ball.details?.length ?? null,
+      speedKph: ball.details?.speedKph ?? null,
+      shot: ball.details?.shot ?? null,
+      fieldArea: ball.details?.fieldArea ?? null,
+      fielder: ball.details?.fielder ?? null,
     });
     // Cap backlog so memory stays bounded
     if (queue.length > 10) {

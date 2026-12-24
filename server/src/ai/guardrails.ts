@@ -146,19 +146,133 @@ const ALLOWED_NON_PLAYER_CAPITALIZED = new Set([
   'rcb',
   'chinnaswamy',
   'innings',
+  'full',
+  'good',
+  'length',
+  'back',
+  'short',
+  'yorker',
+  'slower',
+  'cutter',
+  'flighted',
+  'arm',
+  'quicker',
+  'tossed',
+  'flat',
+  'dart',
+  'drifter',
+  'stock',
+  'delivery',
+  'outside',
+  'pads',
+  'stumps',
+  'middle',
+  'kph',
+  'pure',
+  'class',
+  'sweet',
+  'effortless',
+  'power',
+  'fearless',
+  'disciplined',
+  'controlled',
+  'crucial',
+  'huge',
+  'big',
+  'roar',
+  'costly',
+  'mistake',
+  'extra',
+  'siren',
+  'sounds',
+  'pressure',
+  'shows',
+  'strays',
+  'loses',
+  'radar',
+  'oversteps',
+  'called',
+  'bonus',
+  'kept',
+  'low',
+  'sneaks',
+  'beats',
+  'misfield',
+  'clips',
+  'thigh',
+  'brushes',
+  'hurried',
+  'deflected',
+  'batters',
+  'cross',
+  'watchful',
+  'play',
+  'building',
+  'keeps',
+  'scoreboard',
+  'ticking',
+  'soft',
+  'hands',
+  'tucked',
+  'away',
+  'easy',
+  'single',
+  'hard',
+  'running',
+  'placed',
+  'neatly',
+  'space',
+  'exploits',
+  'gap',
+  'busy',
+  'batting',
+  'super',
+  'outfield',
+  'chase',
+  'saves',
+  'rope',
+  'electric',
+  'driven',
+  'pulled',
+  'timed',
+  'exhausting',
+  'dash',
+  'right',
+  'picked',
+  'early',
+  'steered',
+  'clean',
+  'swing',
+  'too',
+  'in',
+  'slot',
+  'departs',
+  'walks',
+  'need',
+  'more',
+  'from',
+  'balls',
+  'end',
+  'of',
 ]);
 
-export function hasDisallowedNumberWordOrMilestone(candidate: string): boolean {
+export function hasDisallowedNumberWordOrMilestone(
+  candidate: string,
+  actualBatRuns?: number | null,
+): boolean {
   const lower = candidate.toLowerCase();
   if (/\bhalf[\s-]century\b|\bhat[\s-]trick\b|\bfive[\s-]for\b|\bking pair\b|\bdouble hundred\b/.test(lower)) {
     return true;
   }
-  const words = lower
-    .replace(/[^a-z-\s]/g, ' ')
+  const rawWords = candidate
+    .replace(/[^A-Za-z-\s]/g, ' ')
     .split(/\s+/)
     .filter(Boolean);
-  for (const w of words) {
-    // Allow literal "Score 10/0" label at start of sentence / after period, NOT "brings up a score" milestone
+  for (const raw of rawWords) {
+    // Allow FOUR only when actualBatRuns === 4, and SIX only when actualBatRuns === 6
+    if (raw === 'FOUR' && actualBatRuns === 4) continue;
+    if (raw === 'SIX' && actualBatRuns === 6) continue;
+    const w = raw.toLowerCase();
     if (w === 'score') continue;
     if (DISALLOWED_NUMBER_OR_MILESTONE_WORDS.has(w)) {
       return true;
@@ -237,32 +351,68 @@ export function validateBallCommentaryLine(
     batter: string;
     bowler: string;
     runs: number;
+    batterRuns?: number | null;
+    extraType?: string | null;
     extraRuns: number;
     scoreRuns: number;
     scoreWickets: number;
+    speedKph?: number | null;
+    fielder?: string | null;
+    target?: number | null;
+    ballsLeft?: number | null;
   },
 ): boolean {
   const trimmed = line.trim();
-  if (!trimmed || trimmed.length > 260) return false;
+  if (!trimmed || trimmed.length > 350) return false;
+
+  // Allow FOUR / SIX labels ONLY when the actual ball was a four or six off the bat
+  const actualBatRuns =
+    typeof ball.batterRuns === 'number'
+      ? ball.batterRuns
+      : ball.extraType
+      ? 0
+      : ball.runs;
+  if (/\bFOUR\b/.test(trimmed) && actualBatRuns !== 4) {
+    return false;
+  }
+  if (/\bSIX\b/.test(trimmed) && actualBatRuns !== 6) {
+    return false;
+  }
 
   const strictNums = new Set<number>([
     ball.over,
+    Math.max(0, ball.over - 1),
     ball.ball,
     ball.runs,
+    actualBatRuns,
     ball.extraRuns,
     ball.scoreRuns,
     ball.scoreWickets,
     Number(`${ball.over}.${ball.ball}`),
+    Number(`${Math.max(0, ball.over - 1)}.${ball.ball}`),
   ]);
+  if (typeof ball.speedKph === 'number' && Number.isFinite(ball.speedKph)) {
+    strictNums.add(ball.speedKph);
+  }
+  if (typeof ball.target === 'number' && Number.isFinite(ball.target)) {
+    strictNums.add(ball.target);
+    const need = Math.max(0, ball.target - ball.scoreRuns);
+    strictNums.add(need);
+  }
+  if (typeof ball.ballsLeft === 'number' && Number.isFinite(ball.ballsLeft)) {
+    strictNums.add(ball.ballsLeft);
+  }
+
   if (!hasOnlyAllowedNumbers(trimmed, strictNums)) {
     return false;
   }
 
-  if (hasDisallowedNumberWordOrMilestone(trimmed)) {
+  if (hasDisallowedNumberWordOrMilestone(trimmed, actualBatRuns)) {
     return false;
   }
 
   const allowedPlayers = new Set<string>([ball.batter, ball.bowler]);
+  if (ball.fielder) allowedPlayers.add(ball.fielder);
   if (!hasOnlyAllowedPlayers(trimmed, allowedPlayers)) {
     return false;
   }

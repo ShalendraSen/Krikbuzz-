@@ -12,6 +12,27 @@ export interface DeliveryInput {
   bowler?: string; // optional explicit bowler override for tests
 }
 
+export interface BallDetails {
+  deliveryType: string;
+  line: string;
+  length: string;
+  speedKph: number;
+  shot: string;
+  fieldArea: string;
+  fielder: string | null;
+}
+
+export interface WinProbability {
+  teamA: number; // MI % (0..100, teamA + teamB === 100)
+  teamB: number; // RCB % (0..100)
+  teamAShort: string;
+  teamBShort: string;
+  deltaA: number; // change vs previous ball
+  deltaB: number;
+  MI: number;
+  RCB: number;
+}
+
 export interface BallRecord {
   seq: number;
   matchId: string;
@@ -36,6 +57,9 @@ export interface BallRecord {
   scoreOvers: string;
   commentary: string;
   aiCommentary?: string | null;
+  details?: BallDetails | null;
+  overSummary?: string | null;
+  winProbability?: WinProbability | null;
   createdAt?: string;
 }
 
@@ -180,4 +204,7 @@ export interface PublicBallMessage {
     bowlingTeam: string;
   };
   commentary: string;
+  details?: BallDetails | null;
+  overSummary?: string | null;
+  winProbability?: WinProbability | null;
 }

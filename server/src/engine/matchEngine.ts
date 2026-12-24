@@ -1,4 +1,9 @@
 import { TEAM_A, TEAM_B, type TeamRoster } from './teams.js';
+import {
+  generateBallDetails,
+  generateEndOfOverSummary,
+  generateRichTemplateCommentary,
+} from './commentaryGenerator.js';
 import type {
   BallRecord,
   BatterStats,
@@ -525,9 +530,22 @@ export function applyDelivery(
     }
   }
 
-  const commentary = generateTemplateCommentary({
+  const details = generateBallDetails({
+    seq,
+    bowler: bowlerName,
+    bowlingTeamName: inn.bowlingTeam,
+    batterRuns,
+    extraType,
+    isWicket,
+    wicketKind,
+  });
+
+  const commentary = generateRichTemplateCommentary({
+    seq,
+    innings: state.currentInnings,
     over: overNo,
     ball: ballInOver,
+    battingTeam: inn.battingTeam,
     batter: strikerName,
     bowler: bowlerName,
     batterRuns,
@@ -539,7 +557,26 @@ export function applyDelivery(
     dismissedBatter: dismissedBatterName,
     scoreRuns: inn.runs,
     scoreWickets: inn.wickets,
+    target: state.currentInnings === 2 ? state.target : null,
+    legalBalls: inn.legalBalls,
+    details,
   });
+
+  const overSummaryText =
+    overCompleted || inningsEnded
+      ? generateEndOfOverSummary({
+          over: overNo,
+          bowler: bowlerName,
+          runsInOver: overSummary.runs,
+          wicketsInOver: overSummary.wickets,
+          battingTeam: inn.battingTeam,
+          scoreRuns: inn.runs,
+          scoreWickets: inn.wickets,
+          innings: state.currentInnings,
+          target: state.currentInnings === 2 ? state.target : null,
+          legalBalls: inn.legalBalls,
+        })
+      : null;
 
   const ballRecord: BallRecord = {
     seq,
@@ -565,6 +602,9 @@ export function applyDelivery(
     scoreOvers: inn.overs,
     commentary,
     aiCommentary: null,
+    details,
+    overSummary: overSummaryText,
+    winProbability: null,
   };
 
   state.lastBall = ballRecord;
@@ -644,6 +684,9 @@ export function toPublicBallMessage(ball: BallRecord, state: MatchState): Public
       bowlingTeam: inn.bowlingTeam,
     },
     commentary: ball.aiCommentary || ball.commentary,
+    details: ball.details ?? null,
+    overSummary: ball.overSummary ?? null,
+    winProbability: ball.winProbability ?? null,
   };
 }
 

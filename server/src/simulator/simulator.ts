@@ -38,10 +38,46 @@ export interface SimulatorRow {
   score_overs: string;
   template_commentary: string;
   ai_commentary: string | null;
+  delivery_type: string | null;
+  line: string | null;
+  length: string | null;
+  speed_kph: number | null;
+  shot: string | null;
+  field_area: string | null;
+  fielder: string | null;
+  end_of_over_summary: string | null;
+  win_prob_team_a: number | string | null;
+  win_prob_team_b: number | string | null;
+  win_prob_delta_a: number | string | null;
   created_at: string;
 }
 
 export function rowToBallRecord(row: SimulatorRow): BallRecord {
+  const details = row.delivery_type
+    ? {
+        deliveryType: row.delivery_type,
+        line: row.line ?? '',
+        length: row.length ?? '',
+        speedKph: Number(row.speed_kph ?? 0),
+        shot: row.shot ?? '',
+        fieldArea: row.field_area ?? '',
+        fielder: row.fielder ?? null,
+      }
+    : null;
+  const winProbability =
+    row.win_prob_team_a !== null && row.win_prob_team_a !== undefined
+      ? {
+          teamA: Number(row.win_prob_team_a),
+          teamB: Number(row.win_prob_team_b ?? 100 - Number(row.win_prob_team_a)),
+          teamAShort: 'MI',
+          teamBShort: 'RCB',
+          deltaA: Number(row.win_prob_delta_a ?? 0),
+          deltaB: Math.round(-Number(row.win_prob_delta_a ?? 0) * 10) / 10,
+          MI: Number(row.win_prob_team_a),
+          RCB: Number(row.win_prob_team_b ?? 100 - Number(row.win_prob_team_a)),
+        }
+      : null;
+
   return {
     seq: Number(row.seq),
     matchId: row.match_id,
@@ -66,6 +102,9 @@ export function rowToBallRecord(row: SimulatorRow): BallRecord {
     scoreOvers: row.score_overs,
     commentary: row.template_commentary,
     aiCommentary: row.ai_commentary,
+    details,
+    overSummary: row.end_of_over_summary ?? null,
+    winProbability,
     createdAt: String(row.created_at),
   };
 }
@@ -74,7 +113,10 @@ export const BALL_SELECT_SQL = `
   seq, match_id, cycle, innings, over_no, ball_in_over, legal_ball_no,
   batter, non_striker, bowler, batter_runs, extra_type, extra_runs,
   total_runs, is_legal, is_wicket, wicket_kind, dismissed_batter,
-  score_runs, score_wickets, score_overs, template_commentary, ai_commentary, created_at
+  score_runs, score_wickets, score_overs, template_commentary, ai_commentary,
+  delivery_type, line, length, speed_kph, shot, field_area, fielder,
+  end_of_over_summary, win_prob_team_a, win_prob_team_b, win_prob_delta_a,
+  created_at
 `;
 
 const KEEP_CYCLES = 20;
@@ -373,12 +415,16 @@ export class MatchSimulator {
           match_id, seq, cycle, innings, over_no, ball_in_over, legal_ball_no,
           batter, non_striker, bowler, batter_runs, extra_type, extra_runs,
           total_runs, is_legal, is_wicket, wicket_kind, dismissed_batter,
-          score_runs, score_wickets, score_overs, template_commentary
+          score_runs, score_wickets, score_overs, template_commentary,
+          delivery_type, line, length, speed_kph, shot, field_area, fielder,
+          end_of_over_summary, win_prob_team_a, win_prob_team_b, win_prob_delta_a
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
           $8, $9, $10, $11, $12, $13,
           $14, $15, $16, $17, $18,
-          $19, $20, $21, $22
+          $19, $20, $21, $22,
+          $23, $24, $25, $26, $27, $28, $29,
+          $30, $31, $32, $33
         )`,
         [
           ball.matchId,
@@ -403,6 +449,17 @@ export class MatchSimulator {
           ball.scoreWickets,
           ball.scoreOvers,
           ball.commentary,
+          ball.details?.deliveryType ?? null,
+          ball.details?.line ?? null,
+          ball.details?.length ?? null,
+          ball.details?.speedKph ?? null,
+          ball.details?.shot ?? null,
+          ball.details?.fieldArea ?? null,
+          ball.details?.fielder ?? null,
+          ball.overSummary ?? null,
+          ball.winProbability?.teamA ?? null,
+          ball.winProbability?.teamB ?? null,
+          ball.winProbability?.deltaA ?? null,
         ],
       );
 

@@ -86,8 +86,10 @@ export class GeminiProvider implements LLMProvider {
     this.counter.increment();
     try {
       const prompt =
-        'You write crisp, exciting 1-sentence T20 cricket commentary lines. ' +
-        'STRICT RULE: Never invent ANY number or ANY player name not present in that ball object. ' +
+        'You write crisp, broadcast-style 2-sentence T20 cricket commentary matching Cricbuzz/ESPNcricinfo style: ' +
+        '"<Bowler> to <Batter>, <OUTCOME>! <Length> <line> at <speedKph> kph, <shot> <fieldArea>. <chase equation if innings 2>." ' +
+        'STRICT RULE: Never invent ANY number, milestone (fifty/century/hat-trick), or player name not in that ball object. ' +
+        'Write FOUR only when batterRuns is 4, and SIX only when batterRuns is 6. Keep each line <= 350 characters. ' +
         'Return ONLY a JSON array of objects: [{"seq": number, "line": "string"}].\n' +
         `Balls JSON:\n${JSON.stringify(balls)}`;
 

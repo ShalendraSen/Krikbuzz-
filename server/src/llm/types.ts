@@ -10,12 +10,22 @@ export interface CommentaryBatchInput {
   batter: string;
   bowler: string;
   runs: number;
+  batterRuns?: number;
   extraType: string | null;
   extraRuns: number;
   isWicket: boolean;
   wicketKind: string | null;
   scoreRuns: number;
   scoreWickets: number;
+  deliveryType?: string | null;
+  line?: string | null;
+  length?: string | null;
+  speedKph?: number | null;
+  shot?: string | null;
+  fieldArea?: string | null;
+  fielder?: string | null;
+  target?: number | null;
+  ballsLeft?: number | null;
 }
 
 export interface CommentaryBatchOutput {
