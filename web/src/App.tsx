@@ -841,7 +841,7 @@ export default function App() {
                 {balls.slice(0, 12).map((b) => (
                   <span
                     key={b.seq}
-                    title={`${b.over}.${b.ball} ${b.batter}`}
+                    title={`${b.over}.${b.ball}${b.extras.type === 'wide' ? ' (wd)' : b.extras.type === 'no_ball' ? ' (nb)' : ''} ${b.batter}`}
                     className={`inline-flex h-8 min-w-[2rem] shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-xs ${ballChipStyle(b)}`}
                   >
                     {ballChipLabel(b)}
@@ -878,7 +878,13 @@ export default function App() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300/80">
                           <span className="font-mono font-semibold">
-                            {b.over}.{b.ball} · {b.batter}
+                            {b.over}.{b.ball}
+                            {b.extras.type === 'wide'
+                              ? ' (wd)'
+                              : b.extras.type === 'no_ball'
+                              ? ' (nb)'
+                              : ''}{' '}
+                            · {b.batter}
                           </span>
                           <span className="font-mono">
                             {b.score.runs}/{b.score.wickets}

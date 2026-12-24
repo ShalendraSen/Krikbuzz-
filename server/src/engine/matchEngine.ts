@@ -181,7 +181,12 @@ export function generateTemplateCommentary(ball: {
   scoreRuns: number;
   scoreWickets: number;
 }): string {
-  const overLabel = `${ball.over}.${ball.ball}`;
+  const overLabel =
+    ball.extraType === 'wide'
+      ? `${ball.over}.${ball.ball} (wd)`
+      : ball.extraType === 'no_ball'
+      ? `${ball.over}.${ball.ball} (nb)`
+      : `${ball.over}.${ball.ball}`;
   if (ball.isWicket) {
     const kind = ball.wicketKind ? ball.wicketKind.replace('_', ' ') : 'out';
     const dismissed = ball.dismissedBatter ?? ball.batter;
@@ -297,7 +302,6 @@ export function applyDelivery(
   const wicketKind: WicketKind | null = isWicket ? (delivery.wicketKind ?? 'caught') : null;
 
   const overNo = Math.floor(inn.legalBalls / 6) + 1;
-  const ballInOver = inn.currentOverBalls + 1;
 
   // Choose bowler (override only if valid/provided by tests)
   const bowlerName = delivery.bowler ?? inn.currentBowler;
@@ -351,7 +355,7 @@ export function applyDelivery(
   }
   batter.strikeRate = batter.balls > 0 ? round2((batter.runs / batter.balls) * 100) : 0;
 
-  // Legal ball advancement
+  // Legal ball advancement (never exceeds 6 balls per over)
   inn.currentOverBalls += 1;
   let legalBallInOver = inn.legalBalls % 6;
   if (isLegal) {
@@ -359,6 +363,7 @@ export function applyDelivery(
     bowler.legalBalls += 1;
     legalBallInOver = ((inn.legalBalls - 1) % 6) + 1;
   }
+  const ballInOver = legalBallInOver;
   inn.overs = formatOvers(inn.legalBalls);
   inn.runRate = computeRunRate(inn.runs, inn.legalBalls);
   bowler.overs = formatOvers(bowler.legalBalls);

@@ -137,4 +137,49 @@ describe('Phase 3: match engine and simulator', () => {
       await h.close();
     }
   });
+
+  it('never numbers more than 6 balls in an over even with wides and no-balls', () => {
+    let state = createInitialState('demo', 1);
+    const deliveries = [
+      { batterRuns: 0, extraType: 'wide' as const, extraRuns: 1 },
+      { batterRuns: 1 },
+      { batterRuns: 0, extraType: 'no_ball' as const, extraRuns: 1 },
+      { batterRuns: 2 },
+      { batterRuns: 0, extraType: 'wide' as const, extraRuns: 1 },
+      { batterRuns: 0 },
+      { batterRuns: 4 },
+      { batterRuns: 1 },
+      { batterRuns: 6 },
+      { batterRuns: 1 }, // First legal ball of over 2
+    ];
+
+    const records = deliveries.map((d, idx) => {
+      const res = applyDelivery(state, d, idx + 1);
+      state = res.state;
+      return res.ball;
+    });
+
+    const over1 = records.filter((b) => b.over === 1);
+    for (const b of over1) {
+      expect(b.ball).toBeGreaterThanOrEqual(0);
+      expect(b.ball).toBeLessThanOrEqual(6);
+      expect(b.commentary).not.toMatch(/1\.[789]/);
+    }
+    expect(over1.map((b) => b.ball)).toEqual([0, 1, 1, 2, 2, 3, 4, 5, 6]);
+    expect(records[records.length - 1].over).toBe(2);
+    expect(records[records.length - 1].ball).toBe(1);
+    expect(records[records.length - 1].scoreOvers).toBe('1.1');
+  });
+
+  it('persists an opening wide (ball_in_over=0) to the database without violating check constraint', async () => {
+    const h = await createTestHarness();
+    try {
+      const res = await h.simulator.step(1, [{ batterRuns: 0, extraType: 'wide', extraRuns: 1 }]);
+      expect(res.balls[0].over).toBe(1);
+      expect(res.balls[0].ball).toBe(0);
+      expect(res.balls[0].extras.type).toBe('wide');
+    } finally {
+      await h.close();
+    }
+  });
 });
