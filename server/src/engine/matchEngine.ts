@@ -13,6 +13,7 @@ import type {
   ExtraType,
   HighlightItem,
   InningsState,
+  MatchConfig,
   MatchState,
   PublicBallMessage,
   WicketKind,
@@ -50,12 +51,17 @@ export function computeRequiredRate(
   return round2((needed / ballsLeft) * 6);
 }
 
-export function getTeamsForInnings(innings: 1 | 2): { batting: TeamRoster; bowling: TeamRoster } {
-  return innings === 1 ? { batting: TEAM_A, bowling: TEAM_B } : { batting: TEAM_B, bowling: TEAM_A };
+export function getTeamsForInnings(
+  innings: 1 | 2,
+  config?: MatchConfig,
+): { batting: TeamRoster; bowling: TeamRoster } {
+  const a = config?.teamA ?? TEAM_A;
+  const b = config?.teamB ?? TEAM_B;
+  return innings === 1 ? { batting: a, bowling: b } : { batting: b, bowling: a };
 }
 
-function createInitialInnings(innings: 1 | 2): InningsState {
-  const { batting, bowling } = getTeamsForInnings(innings);
+function createInitialInnings(innings: 1 | 2, config?: MatchConfig): InningsState {
+  const { batting, bowling } = getTeamsForInnings(innings, config);
   const batters: BatterStats[] = batting.batters.slice(0, 2).map((name) => ({
     name,
     runs: 0,
@@ -113,17 +119,18 @@ function createInitialInnings(innings: 1 | 2): InningsState {
   };
 }
 
-export function createInitialState(matchId: string, cycle: number): MatchState {
+export function createInitialState(matchId: string, cycle: number, config?: MatchConfig): MatchState {
   const base: MatchState = {
     matchId,
     cycle,
+    config,
     status: 'live',
     currentInnings: 1,
     target: null,
     winner: null,
     resultText: null,
-    innings1: createInitialInnings(1),
-    innings2: createInitialInnings(2),
+    innings1: createInitialInnings(1, config),
+    innings2: createInitialInnings(2, config),
     openPrediction: { cycle, innings: 1, over: 1 },
     overJustEnded: null,
     inningsJustEnded: null,
@@ -301,7 +308,7 @@ export function applyDelivery(
 
   const inningsKey: 'innings1' | 'innings2' = state.currentInnings === 1 ? 'innings1' : 'innings2';
   const inn = state[inningsKey];
-  const { batting, bowling } = getTeamsForInnings(state.currentInnings);
+  const { batting, bowling } = getTeamsForInnings(state.currentInnings, state.config);
 
   const extraType: ExtraType | null = delivery.extraType ?? null;
   const isWide = extraType === 'wide';
@@ -537,6 +544,7 @@ export function applyDelivery(
     seq,
     bowler: bowlerName,
     bowlingTeamName: inn.bowlingTeam,
+    bowlingTeam: bowling,
     batterRuns,
     extraType,
     isWicket,
@@ -549,6 +557,7 @@ export function applyDelivery(
     over: overNo,
     ball: ballInOver,
     battingTeam: inn.battingTeam,
+    battingTeamShort: batting.shortName,
     batter: strikerName,
     bowler: bowlerName,
     batterRuns,
@@ -573,6 +582,7 @@ export function applyDelivery(
           runsInOver: overSummary.runs,
           wicketsInOver: overSummary.wickets,
           battingTeam: inn.battingTeam,
+          battingTeamShort: batting.shortName,
           scoreRuns: inn.runs,
           scoreWickets: inn.wickets,
           innings: state.currentInnings,
@@ -618,8 +628,13 @@ export function applyDelivery(
   return { state, ball: ballRecord };
 }
 
-export function deriveScoreboard(matchId: string, cycle: number, balls: BallRecord[]): MatchState {
-  let state = createInitialState(matchId, cycle);
+export function deriveScoreboard(
+  matchId: string,
+  cycle: number,
+  balls: BallRecord[],
+  config?: MatchConfig,
+): MatchState {
+  let state = createInitialState(matchId, cycle, config);
   const sorted = [...balls].sort((a, b) => a.seq - b.seq);
   for (const b of sorted) {
     if (b.cycle !== cycle) continue;

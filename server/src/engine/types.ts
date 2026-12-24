@@ -23,14 +23,14 @@ export interface BallDetails {
 }
 
 export interface WinProbability {
-  teamA: number; // MI % (0..100, teamA + teamB === 100)
-  teamB: number; // RCB % (0..100)
+  teamA: number; // % for match teamA (0..100, teamA + teamB === 100)
+  teamB: number; // % for match teamB (0..100)
   teamAShort: string;
   teamBShort: string;
+  teamAName?: string;
+  teamBName?: string;
   deltaA: number; // change vs previous ball
   deltaB: number;
-  MI: number;
-  RCB: number;
 }
 
 export interface BallRecord {
@@ -141,9 +141,21 @@ export interface InningsState {
   endReason: 'overs' | 'all_out' | 'target_chased' | null;
 }
 
+export interface MatchConfig {
+  teamA: import('./teams.js').TeamRoster;
+  teamB: import('./teams.js').TeamRoster;
+  venueId: string;
+  venueName: string;
+  competitionId?: string;
+  competitionName?: string;
+  stage?: string;
+  fixtureNo?: number;
+}
+
 export interface MatchState {
   matchId: string;
   cycle: number;
+  config?: MatchConfig;
   status: 'live' | 'innings_break' | 'completed';
   currentInnings: 1 | 2;
   target: number | null;

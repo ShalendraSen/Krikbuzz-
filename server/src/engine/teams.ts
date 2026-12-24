@@ -1,111 +1,27 @@
-export type BowlingStyle = 'pace' | 'spin';
+import { getTeamById, type BowlingStyle, type PlayerMeta, type TeamDefinition } from '../data/competitions.js';
+import { getVenueById } from '../data/venues.js';
 
-export interface PlayerMeta {
-  name: string;
-  role?: 'c' | 'wk' | 'c & wk';
-  bowlingStyle?: BowlingStyle;
-}
+export type { BowlingStyle, PlayerMeta };
 
 export interface TeamRoster {
+  id: string;
   name: string;
   shortName: string;
   primaryColor: string;
   accentColor: string;
+  chartColor: string;
+  flagCode?: string;
   captain: string;
   wicketkeeper: string;
   batters: string[];
-  bowlers: string[]; // subset of batters, ordered as bowling attack (at least 5 bowlers)
+  bowlers: string[];
   players: PlayerMeta[];
 }
 
-export const MATCH_VENUE = 'M. Chinnaswamy Stadium, Bengaluru';
-export const MATCH_TITLE = 'Mumbai Indians vs Royal Challengers Bengaluru';
-
-export const TEAM_A: TeamRoster = {
-  name: 'Mumbai Indians',
-  shortName: 'MI',
-  primaryColor: '#004BA0',
-  accentColor: '#D1AB3E',
-  captain: 'Rohit Sharma',
-  wicketkeeper: 'Ryan Rickelton',
-  batters: [
-    'Rohit Sharma',
-    'Ryan Rickelton',
-    'Suryakumar Yadav',
-    'Tilak Varma',
-    'Naman Dhir',
-    'Will Jacks',
-    'Mitchell Santner',
-    'Shardul Thakur',
-    'Arshdeep Singh',
-    'Jasprit Bumrah',
-    'Matheesha Pathirana',
-  ],
-  bowlers: [
-    'Jasprit Bumrah',
-    'Arshdeep Singh',
-    'Matheesha Pathirana',
-    'Mitchell Santner',
-    'Shardul Thakur',
-    'Will Jacks',
-  ],
-  players: [
-    { name: 'Rohit Sharma', role: 'c' },
-    { name: 'Ryan Rickelton', role: 'wk' },
-    { name: 'Suryakumar Yadav' },
-    { name: 'Tilak Varma' },
-    { name: 'Naman Dhir' },
-    { name: 'Will Jacks', bowlingStyle: 'spin' },
-    { name: 'Mitchell Santner', bowlingStyle: 'spin' },
-    { name: 'Shardul Thakur', bowlingStyle: 'pace' },
-    { name: 'Arshdeep Singh', bowlingStyle: 'pace' },
-    { name: 'Jasprit Bumrah', bowlingStyle: 'pace' },
-    { name: 'Matheesha Pathirana', bowlingStyle: 'pace' },
-  ],
-};
-
-export const TEAM_B: TeamRoster = {
-  name: 'Royal Challengers Bengaluru',
-  shortName: 'RCB',
-  primaryColor: '#EC1C24',
-  accentColor: '#2B2A29',
-  captain: 'Rajat Patidar',
-  wicketkeeper: 'Jitesh Sharma',
-  batters: [
-    'Virat Kohli',
-    'Phil Salt',
-    'Rajat Patidar',
-    'Jitesh Sharma',
-    'Tim David',
-    'Krunal Pandya',
-    'Romario Shepherd',
-    'Rasikh Dar',
-    'Bhuvneshwar Kumar',
-    'Josh Hazlewood',
-    'Suyash Sharma',
-  ],
-  bowlers: [
-    'Bhuvneshwar Kumar',
-    'Josh Hazlewood',
-    'Rasikh Dar',
-    'Suyash Sharma',
-    'Krunal Pandya',
-    'Romario Shepherd',
-  ],
-  players: [
-    { name: 'Virat Kohli' },
-    { name: 'Phil Salt' },
-    { name: 'Rajat Patidar', role: 'c' },
-    { name: 'Jitesh Sharma', role: 'wk' },
-    { name: 'Tim David' },
-    { name: 'Krunal Pandya', bowlingStyle: 'spin' },
-    { name: 'Romario Shepherd', bowlingStyle: 'pace' },
-    { name: 'Rasikh Dar', bowlingStyle: 'pace' },
-    { name: 'Bhuvneshwar Kumar', bowlingStyle: 'pace' },
-    { name: 'Josh Hazlewood', bowlingStyle: 'pace' },
-    { name: 'Suyash Sharma', bowlingStyle: 'spin' },
-  ],
-};
+export const MATCH_VENUE = getVenueById('chinnaswamy').name;
+export const TEAM_A: TeamRoster = getTeamById('MI');
+export const TEAM_B: TeamRoster = getTeamById('RCB');
+export const MATCH_TITLE = `${TEAM_A.name} vs ${TEAM_B.name}`;
 
 export const ALL_PLAYER_NAMES: Set<string> = new Set([
   ...TEAM_A.batters,
@@ -118,23 +34,30 @@ export const BOWLER_STYLES: Map<string, BowlingStyle> = new Map(
     .map((p) => [p.name, p.bowlingStyle]),
 );
 
-export function getBowlingStyle(name: string): BowlingStyle {
+export function getBowlingStyle(name: string, team?: TeamRoster | TeamDefinition): BowlingStyle {
+  if (team) {
+    const found = team.players.find((p) => p.name === name);
+    if (found?.bowlingStyle) return found.bowlingStyle;
+  }
   return BOWLER_STYLES.get(name) ?? 'pace';
 }
 
 export function getTeamByShortName(shortName: string): TeamRoster {
-  return shortName === TEAM_A.shortName ? TEAM_A : TEAM_B;
+  return getTeamById(shortName);
 }
 
-export function getShortNameForTeam(teamName: string): string {
+export function getShortNameForTeam(teamName: string, teamA?: TeamRoster, teamB?: TeamRoster): string {
+  if (teamA && teamA.name === teamName) return teamA.shortName;
+  if (teamB && teamB.name === teamName) return teamB.shortName;
   if (teamName === TEAM_A.name) return TEAM_A.shortName;
   if (teamName === TEAM_B.name) return TEAM_B.shortName;
   return teamName.slice(0, 3).toUpperCase();
 }
 
-export function getSurnameCounts(): Map<string, string[]> {
+export function getSurnameCounts(playerPool?: Iterable<string>): Map<string, string[]> {
+  const pool = playerPool ? new Set(playerPool) : ALL_PLAYER_NAMES;
   const map = new Map<string, string[]>();
-  for (const name of ALL_PLAYER_NAMES) {
+  for (const name of pool) {
     const parts = name.split(/\s+/);
     const surname = parts[parts.length - 1].toLowerCase();
     const list = map.get(surname) ?? [];

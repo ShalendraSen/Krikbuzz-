@@ -1,5 +1,5 @@
 import type { ExtraType, WicketKind } from './types.js';
-import { getBowlingStyle, getShortNameForTeam, TEAM_A, TEAM_B, type BowlingStyle } from './teams.js';
+import { getBowlingStyle, getShortNameForTeam, TEAM_A, TEAM_B, type BowlingStyle, type TeamRoster } from './teams.js';
 
 export interface BallDetails {
   deliveryType: string;
@@ -102,13 +102,15 @@ export function generateBallDetails(params: {
   seq: number;
   bowler: string;
   bowlingTeamName: string;
+  bowlingTeam?: TeamRoster;
   batterRuns: number;
   extraType: ExtraType | null;
   isWicket: boolean;
   wicketKind: WicketKind | null;
 }): BallDetails {
-  const style: BowlingStyle = getBowlingStyle(params.bowler);
-  const roster = params.bowlingTeamName === TEAM_A.name ? TEAM_A : TEAM_B;
+  const roster =
+    params.bowlingTeam ?? (params.bowlingTeamName === TEAM_A.name ? TEAM_A : TEAM_B);
+  const style: BowlingStyle = getBowlingStyle(params.bowler, roster);
 
   let pool = style === 'spin' ? SPIN_DELIVERIES : PACE_DELIVERIES;
   if (params.extraType === 'wide') {
@@ -212,6 +214,7 @@ export interface RichCommentaryInput {
   over: number;
   ball: number;
   battingTeam: string;
+  battingTeamShort?: string;
   batter: string;
   bowler: string;
   batterRuns: number;
@@ -264,7 +267,7 @@ function buildTemplates(
       ? `${completedOver}.${inp.ball} (nb)`
       : `${completedOver}.${inp.ball}`;
   const head = `${overPrefix}: ${inp.bowler} to ${inp.batter}`;
-  const tail = equation ? ` ${equation}` : ` ${getShortNameForTeam(inp.battingTeam)} ${inp.scoreRuns}/${inp.scoreWickets}.`;
+  const tail = equation ? ` ${equation}` : ` ${inp.battingTeamShort ?? getShortNameForTeam(inp.battingTeam)} ${inp.scoreRuns}/${inp.scoreWickets}.`;
 
   switch (outcome) {
     case 'four':
@@ -415,12 +418,13 @@ export function generateRichTemplateCommentary(inp: RichCommentaryInput): string
 
   let equation = '';
   if (inp.innings === 2 && inp.target !== null) {
+    const short = inp.battingTeamShort ?? getShortNameForTeam(inp.battingTeam);
     const need = inp.target - inp.scoreRuns;
     const ballsLeft = Math.max(0, 120 - inp.legalBalls);
     if (need > 0 && ballsLeft > 0) {
-      equation = `${getShortNameForTeam(inp.battingTeam)} need ${need} more from ${ballsLeft} balls.`;
+      equation = `${short} need ${need} more from ${ballsLeft} balls.`;
     } else if (need <= 0) {
-      equation = `${getShortNameForTeam(inp.battingTeam)} have chased down ${inp.target}!`;
+      equation = `${short} have chased down ${inp.target}!`;
     }
   }
 
@@ -440,13 +444,14 @@ export function generateEndOfOverSummary(params: {
   runsInOver: number;
   wicketsInOver: number;
   battingTeam: string;
+  battingTeamShort?: string;
   scoreRuns: number;
   scoreWickets: number;
   innings: 1 | 2;
   target: number | null;
   legalBalls: number;
 }): string {
-  const short = getShortNameForTeam(params.battingTeam);
+  const short = params.battingTeamShort ?? getShortNameForTeam(params.battingTeam);
   const base = `End of over ${params.over}: ${params.runsInOver} run${params.runsInOver === 1 ? '' : 's'}, ${params.wicketsInOver} wicket${params.wicketsInOver === 1 ? '' : 's'} from ${params.bowler}. ${short} are ${params.scoreRuns}/${params.scoreWickets}.`;
   if (params.innings === 2 && params.target !== null) {
     const need = params.target - params.scoreRuns;

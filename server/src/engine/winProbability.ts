@@ -171,11 +171,13 @@ export function computeWinProbability(
   state: MatchState,
   prevProbA: number | null = null,
 ): WinProbability {
+  const teamA = state.config?.teamA ?? TEAM_A;
+  const teamB = state.config?.teamB ?? TEAM_B;
   let probTeamB = 0.5;
 
   if (state.status === 'completed') {
-    if (state.winner === TEAM_A.name) probTeamB = 0.0;
-    else if (state.winner === TEAM_B.name) probTeamB = 1.0;
+    if (state.winner === teamA.name) probTeamB = 0.0;
+    else if (state.winner === teamB.name) probTeamB = 1.0;
     else probTeamB = 0.5; // Tie
   } else if (state.status === 'innings_break') {
     probTeamB = computeTeam2WinChance({
@@ -206,11 +208,11 @@ export function computeWinProbability(
   return {
     teamA: pctA,
     teamB: pctB,
-    teamAShort: TEAM_A.shortName,
-    teamBShort: TEAM_B.shortName,
+    teamAShort: teamA.shortName,
+    teamBShort: teamB.shortName,
+    teamAName: teamA.name,
+    teamBName: teamB.name,
     deltaA,
     deltaB,
-    MI: pctA,
-    RCB: pctB,
   };
 }

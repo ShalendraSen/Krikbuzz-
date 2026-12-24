@@ -1,11 +1,13 @@
 import type { DbDatabase } from '../db/types.js';
-import type { BallRecord, DeliveryInput, MatchState, PublicBallMessage } from '../engine/types.js';
+import type { BallRecord, DeliveryInput, MatchConfig, MatchState, PublicBallMessage } from '../engine/types.js';
 import {
   applyDelivery,
   createInitialState,
   deriveScoreboard,
   toPublicBallMessage,
 } from '../engine/matchEngine.js';
+import { getTeamById } from '../data/competitions.js';
+import { getVenueById } from '../data/venues.js';
 import { generateRandomDelivery, type RandomFn } from '../engine/deliveryGenerator.js';
 import type { WsHub } from '../ws/hub.js';
 import type { CommentaryWorker } from '../ai/commentaryWorker.js';
@@ -52,7 +54,11 @@ export interface SimulatorRow {
   created_at: string;
 }
 
-export function rowToBallRecord(row: SimulatorRow): BallRecord {
+export function rowToBallRecord(
+  row: SimulatorRow,
+  teamAShort = 'A',
+  teamBShort = 'B',
+): BallRecord {
   const details = row.delivery_type
     ? {
         deliveryType: row.delivery_type,
@@ -69,12 +75,10 @@ export function rowToBallRecord(row: SimulatorRow): BallRecord {
       ? {
           teamA: Number(row.win_prob_team_a),
           teamB: Number(row.win_prob_team_b ?? 100 - Number(row.win_prob_team_a)),
-          teamAShort: 'MI',
-          teamBShort: 'RCB',
+          teamAShort,
+          teamBShort,
           deltaA: Number(row.win_prob_delta_a ?? 0),
           deltaB: Math.round(-Number(row.win_prob_delta_a ?? 0) * 10) / 10,
-          MI: Number(row.win_prob_team_a),
-          RCB: Number(row.win_prob_team_b ?? 100 - Number(row.win_prob_team_a)),
         }
       : null;
 
@@ -130,6 +134,8 @@ export class MatchSimulator {
   private readonly commentaryWorker: CommentaryWorker | null;
   private readonly llm: LLMService;
   private readonly pushService: WebPushService | null;
+  private readonly onMatchCompleted?: (matchId: string, state: MatchState) => Promise<void> | void;
+  private readonly autoRestartOnComplete: boolean;
 
   private writerChain: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | null = null;
@@ -146,15 +152,41 @@ export class MatchSimulator {
     commentaryWorker: CommentaryWorker | null;
     llm: LLMService;
     pushService: WebPushService | null;
+    onMatchCompleted?: (matchId: string, state: MatchState) => Promise<void> | void;
+    autoRestartOnComplete?: boolean;
   }) {
     this.db = options.db;
     this.matchId = options.matchId ?? 'demo';
-    this.intervalMs = options.intervalMs ?? 2500;
+    this.intervalMs = options.intervalMs ?? 6000;
     this.rand = options.rand ?? Math.random;
     this.wsHub = options.wsHub;
     this.commentaryWorker = options.commentaryWorker;
     this.llm = options.llm;
     this.pushService = options.pushService;
+    this.onMatchCompleted = options.onMatchCompleted;
+    this.autoRestartOnComplete = options.autoRestartOnComplete ?? true;
+  }
+
+  private buildMatchConfig(row: {
+    team_a_id?: string | null;
+    team_b_id?: string | null;
+    venue_id?: string | null;
+    competition_id?: string | null;
+    stage?: string | null;
+    fixture_no?: number | null;
+  }): MatchConfig {
+    const teamA = getTeamById(row.team_a_id || 'MI');
+    const teamB = getTeamById(row.team_b_id || 'RCB');
+    const venue = getVenueById(row.venue_id || 'chinnaswamy');
+    return {
+      teamA,
+      teamB,
+      venueId: venue.id,
+      venueName: venue.name,
+      competitionId: row.competition_id ?? undefined,
+      stage: row.stage ?? undefined,
+      fixtureNo: row.fixture_no ?? undefined,
+    };
   }
 
   public start(): void {
@@ -215,6 +247,7 @@ export class MatchSimulator {
   public async loadCurrentState(targetMatchId = this.matchId): Promise<{
     cycle: number;
     lastSeq: number;
+    config: MatchConfig;
     state: MatchState;
     balls: BallRecord[];
   }> {
@@ -222,13 +255,24 @@ export class MatchSimulator {
       id: string;
       current_cycle: number;
       last_seq: number;
-    }>('SELECT id, current_cycle, last_seq FROM matches WHERE id = $1', [targetMatchId]);
+      team_a_id: string | null;
+      team_b_id: string | null;
+      venue_id: string | null;
+      competition_id: string | null;
+      stage: string | null;
+      fixture_no: number | null;
+    }>(
+      `SELECT id, current_cycle, last_seq, team_a_id, team_b_id, venue_id, competition_id, stage, fixture_no
+       FROM matches WHERE id = $1`,
+      [targetMatchId],
+    );
 
     const match = matchRes.rows[0];
     if (!match) {
       throw new Error(`Match ${targetMatchId} not found`);
     }
 
+    const config = this.buildMatchConfig(match);
     const ballsRes = await this.db.query<SimulatorRow>(
       `SELECT ${BALL_SELECT_SQL}
        FROM balls
@@ -237,17 +281,33 @@ export class MatchSimulator {
       [targetMatchId, match.current_cycle],
     );
 
-    const balls = ballsRes.rows.map(rowToBallRecord);
-    const state = deriveScoreboard(targetMatchId, Number(match.current_cycle), balls);
+    const balls = ballsRes.rows.map((r) =>
+      rowToBallRecord(r, config.teamA.shortName, config.teamB.shortName),
+    );
+    const state = deriveScoreboard(targetMatchId, Number(match.current_cycle), balls, config);
     return {
       cycle: Number(match.current_cycle),
       lastSeq: Number(match.last_seq),
+      config,
       state,
       balls,
     };
   }
 
   public async getBallsSince(matchId: string, sinceSeq: number): Promise<PublicBallMessage[]> {
+    const matchRes = await this.db.query<{
+      team_a_id: string | null;
+      team_b_id: string | null;
+      venue_id: string | null;
+      competition_id: string | null;
+      stage: string | null;
+      fixture_no: number | null;
+    }>(
+      'SELECT team_a_id, team_b_id, venue_id, competition_id, stage, fixture_no FROM matches WHERE id = $1',
+      [matchId],
+    );
+    const config = this.buildMatchConfig(matchRes.rows[0] ?? {});
+
     const res = await this.db.query<SimulatorRow>(
       `SELECT ${BALL_SELECT_SQL}
        FROM balls
@@ -257,7 +317,6 @@ export class MatchSimulator {
     );
     if (res.rows.length === 0) return [];
 
-    // Build per-cycle match state so score.target / requiredRate / team names are exact
     const cycles = Array.from(new Set(res.rows.map((r) => Number(r.cycle))));
     const stateByCycle = new Map<number, MatchState>();
     for (const c of cycles) {
@@ -268,12 +327,22 @@ export class MatchSimulator {
          ORDER BY seq ASC`,
         [matchId, c],
       );
-      stateByCycle.set(c, deriveScoreboard(matchId, c, cBallsRes.rows.map(rowToBallRecord)));
+      stateByCycle.set(
+        c,
+        deriveScoreboard(
+          matchId,
+          c,
+          cBallsRes.rows.map((r) =>
+            rowToBallRecord(r, config.teamA.shortName, config.teamB.shortName),
+          ),
+          config,
+        ),
+      );
     }
 
     return res.rows.map((row) => {
-      const ball = rowToBallRecord(row);
-      const st = stateByCycle.get(ball.cycle) ?? createInitialState(matchId, ball.cycle);
+      const ball = rowToBallRecord(row, config.teamA.shortName, config.teamB.shortName);
+      const st = stateByCycle.get(ball.cycle) ?? createInitialState(matchId, ball.cycle, config);
       return toPublicBallMessage(ball, st);
     });
   }
@@ -351,6 +420,11 @@ export class MatchSimulator {
           ])
           .catch(() => undefined);
       }
+
+      if (outcome.state.status === 'completed' && this.onMatchCompleted) {
+        await Promise.resolve(this.onMatchCompleted(this.matchId, outcome.state)).catch(() => undefined);
+        if (!this.autoRestartOnComplete) break;
+      }
     }
 
     if (!latestState) {
@@ -374,8 +448,16 @@ export class MatchSimulator {
         current_cycle: number;
         last_seq: number;
         status: string;
+        team_a_id: string | null;
+        team_b_id: string | null;
+        venue_id: string | null;
+        competition_id: string | null;
+        stage: string | null;
+        fixture_no: number | null;
+        hold_until: string | null;
       }>(
-        'SELECT id, current_cycle, last_seq, status FROM matches WHERE id = $1 FOR UPDATE',
+        `SELECT id, current_cycle, last_seq, status, team_a_id, team_b_id, venue_id, competition_id, stage, fixture_no, hold_until
+         FROM matches WHERE id = $1 FOR UPDATE`,
         [this.matchId],
       );
       const match = matchRes.rows[0];
@@ -383,6 +465,7 @@ export class MatchSimulator {
         throw new Error(`Match ${this.matchId} not found`);
       }
 
+      const config = this.buildMatchConfig(match);
       let cycle = Number(match.current_cycle);
       const nextSeq = Number(match.last_seq) + 1;
 
@@ -394,13 +477,20 @@ export class MatchSimulator {
         [this.matchId, cycle],
       );
 
-      let state = deriveScoreboard(this.matchId, cycle, ballsRes.rows.map(rowToBallRecord));
+      let state = deriveScoreboard(
+        this.matchId,
+        cycle,
+        ballsRes.rows.map((r) =>
+          rowToBallRecord(r, config.teamA.shortName, config.teamB.shortName),
+        ),
+        config,
+      );
       let prunedCycleCutoff: number | null = null;
 
       // If previous match cycle completed, start a brand-new cycle immediately without resetting seq!
       if (state.status === 'completed') {
         cycle += 1;
-        state = createInitialState(this.matchId, cycle);
+        state = createInitialState(this.matchId, cycle, config);
         if (cycle > KEEP_CYCLES) {
           prunedCycleCutoff = cycle - KEEP_CYCLES + 1;
         }
