@@ -13,6 +13,8 @@ import {
   getUserPredictions,
 } from '../predictions/service.js';
 import { answerMatchQuestion } from '../ai/askTools.js';
+import { loadSavedVenueStats } from '../services/venueStats.js';
+import { WeatherService } from '../services/weather.js';
 import { HttpError } from '../errors.js';
 
 const simulateSchema = z.object({
@@ -55,6 +57,7 @@ export function createMatchRouter(deps: {
   const { db, simulator, wsHub, llm, pushService, rateLimiter, requireAuth, optionalAuth, requireRole } = deps;
   const router = Router();
   const reactionCounts = new Map<string, Map<string, number>>();
+  const weatherService = new WeatherService();
 
   // GET /api/matches -> { matches: [...] }
   router.get('/matches', async (_req, res, next) => {
@@ -277,6 +280,40 @@ export function createMatchRouter(deps: {
       }
       const predictions = await getUserPredictions(db, req.user!.id, matchId, m.rows[0].current_cycle);
       res.status(200).json({ cycle: m.rows[0].current_cycle, predictions });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/matches/:id/info (Cricsheet venue & pitch report)
+  router.get('/matches/:id/info', async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id ?? '');
+      const exists = await db.query<{ id: string }>('SELECT id FROM matches WHERE id = $1', [
+        matchId,
+      ]);
+      if (exists.rows.length === 0) {
+        throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
+      }
+      const stats = loadSavedVenueStats();
+      res.status(200).json(stats);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/matches/:id/weather (Open-Meteo, 30-min cache)
+  router.get('/matches/:id/weather', async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id ?? '');
+      const exists = await db.query<{ id: string }>('SELECT id FROM matches WHERE id = $1', [
+        matchId,
+      ]);
+      if (exists.rows.length === 0) {
+        throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
+      }
+      const weather = await weatherService.getWeather();
+      res.status(200).json(weather);
     } catch (err) {
       next(err);
     }
