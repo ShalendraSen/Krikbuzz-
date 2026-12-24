@@ -39,3 +39,23 @@
 - Step 4 (`d41f880`): added Cricsheet IPL venue stats processor (`scripts/fetch-cricsheet-venue.ts`, `server/src/services/venueStats.ts`, explicit `server/src/data/bowlerTypes.ts` with unknown bowlers listed and never guessed, fixed-rule pitch description) and 30-min cached Open-Meteo weather service (`server/src/services/weather.ts`).
 - Step 5 (`70cfd59`): set default `SIM_INTERVAL_MS=6000`, refactored `App.tsx` into modular dark-slate Cricbuzz/ESPNcricinfo-inspired components (`ScoreHeader`, `LiveTab`, `ScorecardTab`, `MatchInfoTab`, `PredictTab`, `ChatTab`, `AskTab`, `AdminBar`, `WinProbChart`), added MI/RCB color badges, win prediction bar & chart, square chips (green 4, purple 6, red W), wicket cards, and hid `Cycle #`/`seq #` from fans.
 - Verification: `npm run typecheck && npm run build && npm test` — **25/25 test files, 87/87 tests passed**.
+
+
+## 2026-12-24 — Multi-Match Upgrade: Real Cricsheet Data, IPL 2027, IND vs SL T20Is, Standings, Stats & Navy/Light UI
+- **Step 1 (`e72594c`)**: Downloaded Cricsheet IPL (`1,243` JSONs) and men's T20I (`3,697` JSONs) datasets, generated real `server/src/data/venueStats.json` for all 13 venues (10 IPL venues with 10 matches each; Rajkot 6, Cuttack 4, Pune 5; 69 unmapped bowlers listed and never guessed), expanded `bowlerTypes.ts`, added per-venue `WeatherService` (30-min cache), and copied `migrations/*.sql` + `data/*.json` into `server/dist/` via `scripts/copy-assets.mjs` (removed stray TS annotations in `.mjs`).
+- **Step 2 (Backend & Orchestrator)**:
+  - Added `server/src/data/competitions.ts` (10 IPL 2027 teams + IND & SL with ≥6 bowlers in every XI, circle-method 45-match schedule), `server/src/db/migrations/005_competitions_and_results.sql` (`competitions` + permanent `match_results`), and `server/src/services/standings.ts` (pure NRR with all-out=20.0 overs, top-4 qualification, tied playoff resolution, series scoreline, top-10 stats keyed by `teamId::playerName`).
+  - Removed hardcoded `MI`/`RCB` keys from `WinProbability` (`teamA`, `teamB`, `teamAShort`, `teamBShort`, `teamAName`, `teamBName`, `deltaA`, `deltaB`).
+  - Updated `guardrails.ts`, `askTools.ts`, and `commentaryWorker.ts` to validate against each match's active rosters.
+  - Built `server/src/simulator/orchestrator.ts` managing 3 concurrent live slots (`demo`, `ipl-2`, `series-1`) with disjoint teams, 60 s result hold, permanent `match_results` saving, first-start instant simulation of 25 IPL matches, playoff progression (Q1, Eliminator, Q2, Final), and competition restart.
+  - Wired `/api/competitions`, `/api/competitions/:id/{fixtures,standings,stats}`, per-match venue `/info` & `/weather`, and enriched `/api/matches` + `/scorecard` with `teamA`/`teamB` metadata and `shotHistory`.
+  - Fixed `WeatherService.getWeather` signature so legacy numeric `nowMs` argument remains compatible (`tests/step4-match-info.test.ts`).
+- **Step 3 (Tests)**: Updated `tests/step3-win-prob.test.ts` for generic `teamA`/`teamB` keys and added `tests/multi-match.test.ts` covering NRR (all-out=20.0), tied playoff resolution, series scoreline, `Tilak Varma` team+name separation, stat tie-breaks (`*` not out, best spell wickets then runs), 45-match schedule uniqueness, real Cricsheet data loading, and 3-slot live isolation.
+- **Step 4 (UI Overhaul)**: Applied `#081426` navy background, `#1264F5` primary, `#19C37D` live/success, and `#F5F7FB` light surface cards across `tailwind.config.ts`, `index.css`, `index.html`, and all components. Added self-hosted Inter (`@fontsource/inter`) and SVG flags (`flag-icons`). Built `TeamBadge`, `HomeView` (Live/Upcoming/Results), `SeriesView` (Fixtures/Points Table/Series Scoreline/Stats), `StatsView` (Top 10 cards), `AnalyticsTab` (Wagon Wheel, Runs per Over by team colour, Run Worm), and floating bottom navigation bar (`Home`, `Series`, `Stats`). Fixed `AuthModal` props in `App.tsx`.
+- **Verification**:
+  - `npm run typecheck`: passed.
+  - `npm run build`: passed (`server/dist/data/venueStats.json` and `005_competitions_and_results.sql` verified present; `vite build` bundled Inter + `flag-icons` + JS/CSS precache into `sw.js`).
+  - `npm test`: **26/26 test files, 94/94 tests passed**.
+  - `npm run test:contract` against built prod server (`http://127.0.0.1:3097`): **2/2 files, 11/11 tests passed**.
+  - `npx tsx scripts/loadtest.ts http://127.0.0.1:3097`: **50 clients, 64 observed balls, Max spread: 16ms, Failures: 0 — LOADTEST PASSED**.
+  - Note: live browser mobile/desktop screenshots were not captured because Chrome remote debugging (`DevToolsActivePort`) was unavailable in this environment.

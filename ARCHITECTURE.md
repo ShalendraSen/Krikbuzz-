@@ -13,10 +13,12 @@ flowchart LR
 ```
 
 ## Data Model (PostgreSQL SQL Migrations)
-Applied automatically on startup (`server/src/db/migrations/001_init.sql`, `002_ball_in_over_range.sql`, `003_prediction_open_cycle.sql`):
+Applied automatically on startup (`server/src/db/migrations/001_init.sql` through `005_competitions_and_results.sql`):
 - `users`: `id`, `email` (unique `lower(email)`), `password_hash` (bcrypt cost 10; admin hash synced on startup when `ADMIN_PASSWORD` changes), `name`, `role` (`fan` | `admin`).
-- `matches`: `id` (`"demo"`), `status`, `current_cycle`, `current_innings`, `next_open_cycle`, `next_open_innings`, `next_open_over`, `last_seq`.
-- `balls`: `unique (match_id, seq)`, `ball_in_over` constrained `0..6` (legal balls `1..6`, opening wide/no-ball `0`), scoped by `cycle`, stores `template_commentary` and optional verified `ai_commentary`.
+- `competitions`: `ipl-2027` and `ind-sl-2026` tournament/series state (`current_cycle`, `status`, `winner_team_id`, `winner_name`).
+- `matches`: 3 concurrent live slots (`demo`, `ipl-2`, `series-1`), `competition_id`, `team_a_id`/`team_b_id`, `venue_id`, `fixture_no`, `stage`, `hold_until`, `current_cycle`, `next_open_cycle`, `next_open_innings`, `next_open_over`, `last_seq`.
+- `match_results`: permanent finished-match results and scorecards (`scorecard_json`, innings totals/legal balls/all-out flags for NRR and top-10 stats).
+- `balls`: `unique (match_id, seq)`, `ball_in_over` constrained `0..6` (legal balls `1..6`, opening wide/no-ball `0`), scoped by `cycle`, stores delivery details (`delivery_type`, `line`, `length`, `speed_kph`, `shot`, `field_area`, `fielder`), `win_prob_team_a`/`team_b`/`delta_a`, `template_commentary`, and optional verified `ai_commentary`.
 - `predictions`: `unique (user_id, match_id, cycle, innings, over_no)`, `bucket` (`0-5` | `6-10` | `11+`), `scored_at` and `voided` flags ensure exact-once scoring. Leaderboard totals scored non-voided points across all cycles of the match.
 - `chat_messages`: persisted moderated fan messages (`1–200` chars).
 - `innings_summaries`: persisted 3-highlight innings summaries per `(match_id, cycle, innings)`.
@@ -49,7 +51,7 @@ Client (`web/src/hooks/useMatchSocket.ts` + `web/src/matchSync.ts`):
 - **Chat Moderation (`moderation.ts`)**: Whole-word local filter (joining only single-letter runs like `f u c k`) runs first, followed by LLM moderation with a 1.5 s timeout enforced directly around the provider call; on error/timeout the local filter decision stands.
 
 ## Verified Local Performance & Known Limits
-- **50-client local load test** (`scripts/loadtest.ts` against `node server/dist/index.js` on PGlite): 50 clients connected, 15 observed balls, **8 ms max arrival spread** (limit 1,000 ms), 5 clients disconnected for 6 s and replayed cleanly, **0 failures**.
+- **50-client local load test** (`scripts/loadtest.ts` against `node server/dist/index.js` on PGlite): 50 clients connected, 64 observed balls, **16 ms max arrival spread** (limit 1,000 ms), 5 clients disconnected for 10 s and replayed cleanly, **0 failures**.
 - **Not yet verified in this environment**: Live Render/Supabase URL checks, real Gemini/Groq API calls (`scripts/check-llm.ts`), Docker 2-instance Redis test (`scripts/verify-scale.ts`), live Web Push delivery, and physical phone offline-reload testing.
 
 ## Trade-offs & What Breaks First at 100,000 Fans
