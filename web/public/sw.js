@@ -1,12 +1,19 @@
 // Phase 10a Service Worker
 // Caches app shell and last scorecard for offline view.
 // NEVER caches auth, chat, predictions, ask, or WebSocket traffic.
-const CACHE_NAME = 'krikbuzz-shell-v1';
-const SCORECARD_CACHE = 'krikbuzz-scorecard-v1';
+const CACHE_NAME = 'krikbuzz-shell-v2';
+const SCORECARD_CACHE = 'krikbuzz-scorecard-v2';
+const PRECACHE_ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/icon.svg',
+  /*__PRECACHE_ASSETS__*/
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon.svg'])),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)),
   );
   self.skipWaiting();
 });

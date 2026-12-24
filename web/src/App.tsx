@@ -607,6 +607,39 @@ export default function App() {
     return s;
   }, [myPredictions]);
 
+  const headerScore = useMemo(() => {
+    if (match) {
+      return {
+        battingTeam: match.battingTeam,
+        bowlingTeam: match.bowlingTeam,
+        cycle: match.cycle,
+        runs: match.runs,
+        wickets: match.wickets,
+        overs: match.overs,
+        runRate: match.runRate,
+        target: match.target,
+        lastSeq: lastSeq || match.lastSeq,
+        offlineUpdatedAt: scorecardOfflineAt,
+      };
+    }
+    if (scorecard) {
+      const inn = scorecard.currentInnings === 2 ? scorecard.innings2 : scorecard.innings1;
+      return {
+        battingTeam: inn.battingTeam,
+        bowlingTeam: inn.bowlingTeam,
+        cycle: scorecard.cycle,
+        runs: inn.runs,
+        wickets: inn.wickets,
+        overs: inn.overs,
+        runRate: inn.runRate,
+        target: scorecard.target,
+        lastSeq: scorecard.lastSeq,
+        offlineUpdatedAt: scorecardOfflineAt || (!navigator.onLine ? scorecard.updatedAt : null),
+      };
+    }
+    return null;
+  }, [match, scorecard, lastSeq, scorecardOfflineAt]);
+
   return (
     <div className="min-h-screen bg-stadium-950 text-emerald-50">
       {/* Screen-reader live region for wickets, boundaries & over completions */}
@@ -672,26 +705,31 @@ export default function App() {
             </div>
           </div>
 
-          {/* Score line */}
-          {match ? (
+          {/* Score line (falls back to cached scorecard offline) */}
+          {headerScore ? (
             <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-emerald-900/50 bg-stadium-900 px-3 py-2">
               <div className="min-w-0">
                 <p className="truncate text-xs text-emerald-200/80">
-                  {match.battingTeam} vs {match.bowlingTeam} · Cycle #{match.cycle}
+                  {headerScore.battingTeam} vs {headerScore.bowlingTeam} · Cycle #{headerScore.cycle}
                 </p>
                 <div className="mt-0.5 flex items-baseline gap-2">
                   <span className="font-mono text-2xl font-extrabold tracking-tight text-white">
-                    {match.runs}/{match.wickets}
+                    {headerScore.runs}/{headerScore.wickets}
                   </span>
-                  <span className="font-mono text-xs text-emerald-300">({match.overs} ov)</span>
-                  <span className="text-xs text-emerald-200/70">RR {match.runRate}</span>
+                  <span className="font-mono text-xs text-emerald-300">({headerScore.overs} ov)</span>
+                  <span className="text-xs text-emerald-200/70">RR {headerScore.runRate}</span>
                 </div>
+                {headerScore.offlineUpdatedAt && (
+                  <p className="mt-0.5 text-[11px] text-amber-300">
+                    Offline — last updated at {new Date(headerScore.offlineUpdatedAt).toLocaleTimeString()}
+                  </p>
+                )}
               </div>
               <div className="text-right text-[11px] text-emerald-200/80">
-                {match.target !== null && (
-                  <p className="font-semibold text-amber-300">Target {match.target}</p>
+                {headerScore.target !== null && (
+                  <p className="font-semibold text-amber-300">Target {headerScore.target}</p>
                 )}
-                <p className="font-mono text-emerald-300/70">seq #{lastSeq || match.lastSeq}</p>
+                <p className="font-mono text-emerald-300/70">seq #{headerScore.lastSeq}</p>
               </div>
             </div>
           ) : loading ? (
