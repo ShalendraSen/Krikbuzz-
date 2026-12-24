@@ -26,3 +26,8 @@
 - Fix 7 (`9232178`): commentary and live feed display normal cricket notation (`5.3` when scoreboard is `5.3 ov`) while keeping `ball.over` starting at 1; fixed singular `"1 bye"` / `"1 leg bye"`.
 - Fix 8 (`6123938`): Vite plugin injects built `/assets/*.js` and `/assets/*.css` into `web/dist/sw.js` precache list; sticky header shows cached last score and `"Offline — last updated at"` offline.
 - Final verification: `npm run typecheck && npm run build && npm test` — **19/19 test files, 60/60 tests passed**.
+
+## 2026-12-24 — Full Contract Tests & Docs Sync
+- Added `tests/contract.test.ts` and updated `npm run test:contract` to test every required contract endpoint & WS check against `BASE_URL` (reading `ADMIN_EMAIL` and `ADMIN_PASSWORD` from env).
+- Ran `test:contract` (11/11 passed) and `scripts/loadtest.ts` (50 clients, 15 observed balls, 8 ms max spread, 0 failures) against a local built production server (`http://127.0.0.1:3098`). Live `<LIVE_URL>` remains unverified (no deployed URL provided).
+- Updated `README.md` and `ARCHITECTURE.md` so every claim strictly matches verified test/command outputs, with live LLM calls, live URL, Docker scale test, and device QA marked unverified.

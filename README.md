@@ -2,56 +2,69 @@
 
 Real-time T20 cricket web app built with **TypeScript (strict)**, **Node.js**, **Express**, **`ws`**, **PostgreSQL (`pg` + SQL migrations)**, **`zod`**, **React + Vite + Tailwind**, and **Vitest**. A single server serves `/api`, `/ws`, and the built SPA from one origin.
 
-## Feature Status (Phases 1–11)
-- [x] **Phase 1 — Foundation**: Monorepo structure (`/server`, `/web`, `/tests`, `/scripts`), `docker-compose.yml`, `.env.example`, `/api/health` (`{"status":"ok"}`), SPA fallback excluding `/api` & `/ws`, `test:contract`.
-- [x] **Phase 2 — Database, Auth & Roles**: SQL migrations on start, exact unique constraints, seeded `demo` match, bcrypt cost 10, JWT, role always read from DB, failed login rate limit per email, unified `{ error: { code, message } }` shape.
-- [x] **Phase 3 — Match Engine & Simulator**: Pure `applyDelivery` & `deriveScoreboard`, two fictional T20 teams of 11, all extra types, strike/bowler rotation (max 4 overs, no consecutive overs), single-writer fixed-interval simulator, restart recovery, monotonic `seq` across cycles, 20-cycle retention.
-- [x] **Phase 4 — WebSocket Hub & Replay**: Plain `ws` at `/ws?matchId=<id>&since=<seq>`, buffering-mode gap-free replay, code `4004` unknown match, 30s heartbeat, slow-socket backpressure drop, `useMatchSocket` hook, `scripts/loadtest.ts`.
-- [x] **Phase 5 — Predictions & Leaderboard**: Atomic match-row locking, `0-5`/`6-10`/`11+` buckets (10 exact / 3 adjacent / 0 otherwise), exact-once scoring across restarts, void unbowled overs, live `prediction_result` & `leaderboard` broadcasts.
-- [x] **Phase 6 — Fan Chat & Moderation**: Sliding-window rate limit (5 per 10s per user, blocked messages count, `Retry-After`), normalized English/Hindi/Hinglish local filter, Groq LLM moderation (1.5s timeout, prompt-injection safe, local fallback), chat history endpoint.
-- [x] **Phase 7 — AI Commentary, Ask & Summary**: `@google/genai` + Groq + Fake provider with timeouts, 429 backoff, and daily counter. Batched commentary only while viewers are connected; strict number & player guardrails; 11 canonical Ask tools with rules-first routing and template responses; innings summaries verified against code highlights.
-- [x] **Phase 8 — Mobile-first Web App**: 360px-first React UI, sticky scoreboard, keyboard-operable tabs (`Live`, `Scorecard`, `Predict`, `Chat`, `Ask`), `aria-live` announcer, reduced-motion support, zero `dangerouslySetInnerHTML`, loading/empty/error/reconnecting states.
-- [x] **Phase 9 — Multi-instance Redis Scale-out**: Optional `REDIS_URL` enables Redis pub/sub fan-out, leader lock with TTL/renewal, Redis rate limits, and DB gap-fill; `docker-compose.yml` `scale` profile + `scripts/verify-scale.ts`. Live single-instance hosting works identically without `REDIS_URL`.
-- [x] **Phase 10 — Bonus & Extras**:
-  - 10a: Installable PWA (`manifest.webmanifest`, `sw.js`) with offline last-scorecard cache (never caches auth, chat, or WS).
-  - 10b: Opt-in Web Push for wickets (VAPID keys in env, off by default, background queue, dead-sub cleanup).
-  - 10c: Voice Ask button using Web Speech API (shows transcript before sending, hidden where unsupported).
-  - Extras: Catch me up banner, Admin Ops panel, Worm & Manhattan SVG charts, Prediction streak badge, Rate-limited emoji reactions, One-tap Demo Fan login.
-- [x] **Phase 11 — Hardening & Docs**: `helmet` headers, `64kb` body limit, `zod` validation on every route, parameterized SQL only, no stack traces in responses, graceful shutdown, `ARCHITECTURE.md`.
+## Live Link
+- **Live URL**: `<LIVE_URL>` *(unverified — not yet deployed from this environment; run `BASE_URL=<LIVE_URL> ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:contract` and `npm run loadtest -- <LIVE_URL>` after deploying)*
+
+## Feature Status (Claimed Only Where Verified by Tests / Command Output)
+| Area | Status | Evidence / Verification Notes |
+| --- | --- | --- |
+| **Foundation & SPA Fallback** | Verified locally | `tests/health.contract.test.ts` (`GET /api/health` → `{"status":"ok"}`, `/api` & `/ws` excluded from SPA fallback). |
+| **Auth & Roles (M1)** | Verified locally | `tests/auth.test.ts`, `tests/contract.test.ts`, `tests/item2-secrets.test.ts` (signup always `fan`, bcrypt hash stored, 400/401/403/409/429, prod refuses default/placeholder `JWT_SECRET` & `ADMIN_PASSWORD`, admin hash synced on startup). |
+| **Match Engine & Simulator (M2)** | Verified locally | `tests/engine.test.ts`, `tests/item-p7-notation.test.ts` (pure `applyDelivery`/`deriveScoreboard`, wides/no-balls/byes/leg-byes, `ball_in_over` 0..6 migration, completed-over text notation `5.3`, singular `"1 bye"`/`"1 leg bye"`, restart recovery, monotonic `seq`). |
+| **WebSocket Hub & Replay (M3)** | Verified locally | `tests/ws.test.ts`, `tests/item3-replay.test.ts`, `tests/item4-request-storm.test.ts`, `scripts/loadtest.ts` (gap-free buffering replay, 3,000 missed balls + 5 live balls to slow reader in order with 0 duplicates, 50-client local load test: 15 balls, 8 ms max spread, 0 failures, snapshot-first WS connect & 2 s refetch throttle). |
+| **Predictions & Leaderboard (M4)** | Verified locally | `tests/predictions.test.ts`, `tests/item-p1-predictions.test.ts`, `tests/item-p2-leaderboard.test.ts`, `tests/item-p3-reconcile.test.ts` (20 concurrent requests → 1 row, over 20 opens `2.1`, innings 2 over 20 & early chase open next cycle `1.1`, cross-cycle leaderboard totals, startup reconciliation). |
+| **Fan Chat & Moderation (M5)** | Local filter verified; live Groq unverified | `tests/chat.test.ts`, `tests/item-p4-moderation.test.ts`, `tests/contract.test.ts` (5 per 10 s sliding window, 422/429 + `Retry-After`, whole-word filter passes 17 cricket phrases and blocks `"you idiot, go die"` & spaced abuse, 1.5 s timeout fallback). Real Groq API call unverified (`GROQ_API_KEY` not set). |
+| **AI Commentary, Ask & Summary (M6, G2)** | Rules & guardrails verified; live LLMs unverified | `tests/ai.test.ts`, `tests/item1-llm.test.ts`, `tests/item-p5-ask.test.ts`, `tests/item-p6-guardrails.test.ts` (defaults `openai/gpt-oss-20b` & `gemini-3.5-flash-lite`, Groq→Gemini fallback, per-provider counters, sanitized logs, `/ask` 10/60 s rate limit, player/unknown-player/boundaries/wickets/most-sixes routing, rejects unknown person names/number words/milestones). Live calls via `scripts/check-llm.ts` unverified (no API keys set). |
+| **Mobile-first Web App (M7)** | Typecheck & build verified; device/keyboard QA pending | `tsc -p tsconfig.web.json --noEmit` and `vite build` pass. Sticky scoreboard, keyboard-operable tabs, `aria-live` announcements, zero `dangerouslySetInnerHTML`. Physical phone / live browser screenshots not run in this environment. |
+| **Redis Scale-out (G1)** | Implemented; Docker test unverified | `server/src/scale/redisCoordinator.ts`, `docker-compose.yml` `scale` profile, `scripts/verify-scale.ts`. Docker is not installed on this machine, so 2-instance execution is unverified. Live deployment uses single instance (no `REDIS_URL`). |
+| **PWA Offline (Bonus)** | Build & precache verified; live offline reload unverified | `tests/item-p8-offline.test.ts` verifies built `web/dist/sw.js` precaches hashed `/assets/*.js` & `/assets/*.css` and never caches `/ws`, `/api/auth`, or `/chat`; sticky header shows cached last score offline. |
+| **Web Push (Bonus)** | Implemented; live push unverified | Off by default (`WEB_PUSH_ENABLED=false`). Requires real VAPID keys and HTTPS origin. |
+| **Voice Ask (Bonus)** | Implemented; live browser mic unverified | Uses Web Speech API and hides button when unsupported. |
+
+## Test Logins
+- **Admin**: set via `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` / Render environment (production refuses to start if missing, default, or `.env.example` placeholder). Local dev default only: `admin@krikbuzz.local` / `AdminPass123!`.
+- **Demo Fan**: set via `DEMO_FAN_EMAIL` and `DEMO_FAN_PASSWORD` (default: `fan@krikbuzz.local` / `FanPass123!`).
 
 ## Render Deployment
 - **Region**: Singapore
 - **Build command**: `npm ci --include=dev && npm run build`
 - **Start command**: `npm start`
-- **Database**: Supabase Postgres **session pooler** URI as `DATABASE_URL` (direct URI requires IPv6).
+- **Database**: Supabase Postgres **session pooler** URI as `DATABASE_URL`
 - **Keep-alive**: Point UptimeRobot at `GET /api/health` every 5–10 minutes.
-- **Note**: The live Render service runs a single instance (without `REDIS_URL`), which is fully supported.
+- **Scale note**: Single Render instance (without `REDIS_URL`).
 
-## Local Setup & Commands
+## Local Setup & Verification Commands
 ```bash
-cp .env.example .env   # Fill in secrets
+cp .env.example .env   # Fill in secrets (never commit .env)
 npm install
-docker compose up -d postgres redis   # Optional; falls back to embedded PGlite if DATABASE_URL is unset
-npm run dev            # Dev server (:3000) + Vite (:5173)
 npm run typecheck      # Strict TypeScript check (server + web)
-npm run build          # Build server/dist + web/dist
+npm run build          # Build server/dist + web/dist (injects JS/CSS precache into sw.js)
 npm test               # Run all Vitest suites
-BASE_URL=http://localhost:3000 npm run test:contract
+npx tsx scripts/check-llm.ts   # Smoke-check real Gemini & Groq API keys
+
+# Full contract tests against a running server
+BASE_URL=http://localhost:3000 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:contract
+
+# 50-client WebSocket load test
 npm run loadtest -- http://localhost:3000
 ```
 
-## Multi-instance Scale Test (Docker Compose)
-```bash
-docker compose --profile scale up --build -d
-npm run verify:scale -- http://localhost:3001 http://localhost:3002
-```
+## AI Usage Log (What Was Generated vs. What Changed)
+- **Initial generation**: Full Phase 1–11 repository scaffold (Express API, `ws` hub, SQL migrations, pure match engine, simulator, predictions, chat moderation, LLM providers, React + Vite + Tailwind UI, PWA assets, Dockerfile, docs, and Vitest suites).
+- **Bugs caught and fixed after generation**:
+  1. **Chat moderation LLM timeout** (`server/src/chat/moderation.ts`): `tests/chat.test.ts` caught that a slow provider bypassed the 1.5 s timeout; wrapped `llmProvider.moderateChat` directly with `withTimeout`.
+  2. **Over ball numbering & DB constraint** (`matchEngine.ts`, `App.tsx`, `002_ball_in_over_range.sql`): prevented ball `7` on overs containing wides/no-balls, labeled `(wd)`/`(nb)`, and added forward migration allowing `ball_in_over = 0` after `tests/auth.test.ts` caught a 500 on an opening wide.
+  3. **LLM model defaults, fallback, counters & Ask rate limit** (`config.ts`, `.env.example`, `llm/index.ts`, `routes/matches.ts`, `scripts/check-llm.ts`): replaced deprecated `llama-3.1-8b-instant` with `openai/gpt-oss-20b` and `gemini-2.5-flash` with `gemini-3.5-flash-lite`; added Groq → Gemini fallback, separate daily counters, sanitized failure logs, and per-user `/ask` rate limit (10/60 s).
+  4. **Production secret validation** (`config.ts`, `db/index.ts`): refused missing/default/placeholder `ADMIN_PASSWORD` and `JWT_SECRET` in production; synced admin password hash on startup.
+  5. **Slow-reader replay drop** (`ws/hub.ts`): replaced hard 512 KB drop during replay with chunked backpressure-aware streaming that drops only stalled clients (verified with 3,000 missed balls).
+  6. **Initial request storm** (`matchSync.ts`, `useMatchSocket.ts`, `App.tsx`): loaded match snapshot before opening WS (`since=match.lastSeq`), loaded only last 40 balls, ignored old replayed balls for refetch, and throttled live refetches to 2 s.
+  7. **Prediction open cycle & cross-cycle leaderboard** (`003_prediction_open_cycle.sql`, `matchEngine.ts`, `predictions/service.ts`, `simulator.ts`, `index.ts`): opened `2.1` during innings 1 over 20 and next cycle `1.1` during innings 2 over 20/early chases; aggregated leaderboard points across cycles; added startup reconciliation.
+  8. **Chat filter word boundaries, Ask routing & commentary guardrails** (`moderation.ts`, `askTools.ts`, `guardrails.ts`): eliminated cross-word false positives, blocked `"you idiot, go die"`, fixed player/unknown-player/boundaries/wickets/most-sixes routing, and blocked unknown proper names, number words, and cricket milestones.
+  9. **Commentary notation & offline precache** (`matchEngine.ts`, `App.tsx`, `vite.config.ts`, `web/public/sw.js`): used completed-over notation (`5.3`) and singular `"1 bye"`/`"1 leg bye"`; injected built `/assets/*.js` & `/assets/*.css` into `web/dist/sw.js` and rendered cached score in sticky header offline.
+  10. **Contract test expansion** (`tests/contract.test.ts`, `package.json`): expanded `test:contract` from `/api/health` only to cover every required endpoint and WebSocket contract line against `BASE_URL`.
 
-## Default Local Test Accounts (override in `.env` before deploying!)
-- **Admin**: `ADMIN_EMAIL` / `ADMIN_PASSWORD` (default dev: `admin@krikbuzz.local` / `AdminPass123!`)
-- **Demo Fan**: `DEMO_FAN_EMAIL` / `DEMO_FAN_PASSWORD` (default dev: `fan@krikbuzz.local` / `FanPass123!`)
-
-## Assumptions & Known Limits
-- `over` numbering starts at `1`.
-- Adjacent bucket prediction ("3 for the next one") grants 3 points for `0-5`↔`6-10` and `6-10`↔`11+`.
-- Canonical Ask tool names are documented in `docs/SPEC.md` and `server/src/ai/askTools.ts`.
-- Embedded PGlite is used automatically when `DATABASE_URL` is unset in dev/test; production always requires `DATABASE_URL` (PostgreSQL).
+## Verified Assumptions & Known Limits
+- `over` starts at `1` in JSON; text commentary & feed display completed-over cricket notation (`5.3` matching `5.3 ov`).
+- Adjacent bucket prediction ("3 for the next one") scores 3 points for `0-5`↔`6-10` and `6-10`↔`11+`.
+- Official Ask tool names are not listed in Part A of `docs/SPEC.md`; all tool definitions live in `server/src/ai/askTools.ts` for easy renaming.
+- Local tests ran on embedded PGlite (`USE_PGLITE=true`) because Docker/Postgres is not installed on this machine; production uses `pg` with `DATABASE_URL`.
