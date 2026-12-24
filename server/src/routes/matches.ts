@@ -102,6 +102,7 @@ export function createMatchRouter(deps: {
           resultText: loaded.state.resultText,
           batters: [striker, nonStriker].filter(Boolean),
           bowler: bowler ?? null,
+          winProbability: loaded.state.winProbability ?? null,
           openPrediction: {
             cycle: Number(row.next_open_cycle ?? loaded.cycle),
             innings: row.next_open_innings as 1 | 2,
@@ -176,6 +177,16 @@ export function createMatchRouter(deps: {
         openPrediction: loaded.state.openPrediction,
         innings1: loaded.state.innings1,
         innings2: loaded.state.innings2,
+        winProbability: loaded.state.winProbability ?? null,
+        winProbabilityHistory: loaded.balls
+          .filter((b) => b.winProbability)
+          .map((b) => ({
+            seq: b.seq,
+            innings: b.innings,
+            overLabel: b.scoreOvers,
+            teamA: b.winProbability!.teamA,
+            teamB: b.winProbability!.teamB,
+          })),
         summaries: summariesRes.rows.map((s) => ({
           innings: s.innings,
           highlights: s.highlights_json,

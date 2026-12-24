@@ -163,6 +163,7 @@ export interface MatchState {
     endedEarly: boolean;
   } | null;
   inningsJustEnded: 1 | 2 | null;
+  winProbability?: WinProbability;
   lastBall: BallRecord | null;
 }
 

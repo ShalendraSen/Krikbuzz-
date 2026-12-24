@@ -4,6 +4,7 @@ import {
   generateEndOfOverSummary,
   generateRichTemplateCommentary,
 } from './commentaryGenerator.js';
+import { computeWinProbability } from './winProbability.js';
 import type {
   BallRecord,
   BatterStats,
@@ -113,7 +114,7 @@ function createInitialInnings(innings: 1 | 2): InningsState {
 }
 
 export function createInitialState(matchId: string, cycle: number): MatchState {
-  return {
+  const base: MatchState = {
     matchId,
     cycle,
     status: 'live',
@@ -128,6 +129,8 @@ export function createInitialState(matchId: string, cycle: number): MatchState {
     inningsJustEnded: null,
     lastBall: null,
   };
+  base.winProbability = computeWinProbability(base, null);
+  return base;
 }
 
 export function selectNextBowler(innings: InningsState, roster: TeamRoster): string {
@@ -608,6 +611,10 @@ export function applyDelivery(
   };
 
   state.lastBall = ballRecord;
+  const prevProbA = prevState.winProbability?.teamA ?? null;
+  const winProb = computeWinProbability(state, prevProbA);
+  ballRecord.winProbability = winProb;
+  state.winProbability = winProb;
   return { state, ball: ballRecord };
 }
 
