@@ -17,7 +17,7 @@
     "start": "node server/dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:contract": "vitest run tests/health.contract.test.ts",
+    "test:contract": "vitest run tests/health.contract.test.ts tests/contract.test.ts",
     "loadtest": "tsx scripts/loadtest.ts",
     "verify:scale": "tsx scripts/verify-scale.ts"
   },
