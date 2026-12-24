@@ -19,14 +19,18 @@ const LEET_MAP: Record<string, string> = {
   '9': 'g',
 };
 
-// English, Hindi & Hinglish abuse roots (matched after normalizing spacing & letter swaps)
+// English, Hindi & Hinglish abuse roots matched as WHOLE words only (never across word boundaries)
 const BLOCKED_EXACT_WORDS = new Set([
   'fuck',
   'fucking',
   'fucker',
+  'fcuk',
+  'fck',
+  'phuck',
   'shit',
   'asshole',
   'bitch',
+  'bich',
   'bastard',
   'dick',
   'pussy',
@@ -36,7 +40,9 @@ const BLOCKED_EXACT_WORDS = new Set([
   'nigger',
   'faggot',
   'retard',
+  'idiot',
   'madarchod',
+  'maderchod',
   'behenchod',
   'bhenchod',
   'mc',
@@ -64,91 +70,68 @@ const BLOCKED_EXACT_WORDS = new Set([
   'jhatu',
   'suar',
   'ullu',
-  'teri maa',
   'terimaa',
 ]);
 
-// Compact forms checked against space-stripped text so "f u c k", "b h e n c h o d", "c.h.u.t.i.y.a" are caught
-const BLOCKED_COMPACT_SUBSTRINGS = [
-  'fuck',
-  'bitch',
-  'asshole',
-  'bastard',
-  'nigger',
-  'faggot',
-  'madarchod',
-  'behenchod',
-  'bhenchod',
-  'chutiya',
-  'chutiye',
-  'bhosdik',
-  'bhosdi',
-  'haramzada',
-  'gaandu',
-  'gandu',
-  'randi',
-  'maderchod',
+const BLOCKED_PHRASES = [
+  /\bkill yourself\b/,
+  /\bkys\b/,
+  /\bgo die\b/,
+  /\bgo and die\b/,
+  /\bteri maa\b/,
 ];
 
-function normalizeText(input: string): { spaced: string; compact: string; tokens: string[] } {
-  // Lowercase + replace leetspeak symbols
-  let lowered = input.toLowerCase();
+const DEVANAGARI_BLOCKED = ['मादरचोद', 'बहनचोद', 'चूतिया', 'गांडू', 'भोसडीके', 'रंडी', 'हरामी'];
+
+function normalizeText(input: string): { spaced: string; tokens: Set<string> } {
+  const lowered = input.toLowerCase();
   let mapped = '';
   for (const ch of lowered) {
     mapped += LEET_MAP[ch] ?? ch;
   }
 
-  // Collapse punctuation separators like f.u.c.k or f-u-c-k into spaces
+  // Replace non-letters with spaces so punctuation separators (f.u.c.k, c-h-u-t-i-y-a) become single-letter tokens
   const cleaned = mapped
     .replace(/[^a-z\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Collapse excessive repeated characters (e.g. fuuuuck -> fuck)
-  const deduped = cleaned.replace(/(.)\1{2,}/g, '$1$1');
-  const singleDeduped = cleaned.replace(/(.)\1+/g, '$1');
+  const rawWords = cleaned.split(' ').filter(Boolean);
+  const tokens = new Set<string>();
 
-  const compact = deduped.replace(/\s+/g, '');
-  const compactSingle = singleDeduped.replace(/\s+/g, '');
+  const addVariants = (word: string) => {
+    tokens.add(word);
+    tokens.add(word.replace(/(.)\1{2,}/g, '$1$1'));
+    tokens.add(word.replace(/(.)\1+/g, '$1'));
+  };
 
-  const tokens = Array.from(
-    new Set([
-      ...cleaned.split(' ').filter(Boolean),
-      ...deduped.split(' ').filter(Boolean),
-      ...singleDeduped.split(' ').filter(Boolean),
-    ]),
-  );
+  for (const w of rawWords) {
+    addVariants(w);
+  }
 
-  // Merge single-letter spaced runs (e.g. "f u c k" -> "fuck")
-  const rawTokens = cleaned.split(' ').filter(Boolean);
-  let run = '';
-  for (const tok of rawTokens) {
-    if (tok.length === 1) {
-      run += tok;
+  // Join ONLY consecutive single-letter runs (e.g. "f u c k" -> "fuck"), NEVER across normal multi-letter words
+  let singleRun = '';
+  for (const w of rawWords) {
+    if (w.length === 1) {
+      singleRun += w;
     } else {
-      if (run.length >= 2) tokens.push(run);
-      run = '';
+      if (singleRun.length >= 2) addVariants(singleRun);
+      singleRun = '';
     }
   }
-  if (run.length >= 2) tokens.push(run);
+  if (singleRun.length >= 2) addVariants(singleRun);
 
-  return {
-    spaced: cleaned,
-    compact: `${compact}|${compactSingle}`,
-    tokens,
-  };
+  return { spaced: cleaned, tokens };
 }
 
 export function runLocalModerationFilter(text: string): LocalFilterResult {
-  const { tokens, compact, spaced } = normalizeText(text);
-
-  // Check Hindi Devanagari abusive words explicitly
-  const devanagariBlocked = ['मादरचोद', 'बहनचोद', 'चूतिया', 'गांडू', 'भोसडीके', 'रंडी', 'हरामी'];
-  for (const word of devanagariBlocked) {
+  for (const word of DEVANAGARI_BLOCKED) {
     if (text.includes(word)) {
       return { allow: false, reason: 'Blocked by local abuse filter' };
     }
   }
+
+  const { tokens, spaced } = normalizeText(text);
 
   for (const tok of tokens) {
     if (BLOCKED_EXACT_WORDS.has(tok)) {
@@ -156,21 +139,10 @@ export function runLocalModerationFilter(text: string): LocalFilterResult {
     }
   }
 
-  // Handle common explicit letter swaps like "fcuk", "fuk", "bich", "chuyita"
-  const swappedVariants = [
-    compact,
-    compact.replace(/fcuk/g, 'fuck').replace(/fck/g, 'fuck').replace(/phuck/g, 'fuck'),
-  ];
-  for (const variant of swappedVariants) {
-    for (const term of BLOCKED_COMPACT_SUBSTRINGS) {
-      if (variant.includes(term)) {
-        return { allow: false, reason: 'Blocked by local abuse filter' };
-      }
+  for (const pattern of BLOCKED_PHRASES) {
+    if (pattern.test(spaced)) {
+      return { allow: false, reason: 'Blocked by local abuse filter' };
     }
-  }
-
-  if (/\bkill yourself\b|\bkys\b/.test(spaced)) {
-    return { allow: false, reason: 'Blocked by local abuse filter' };
   }
 
   return { allow: true, reason: 'Passed local filter' };
