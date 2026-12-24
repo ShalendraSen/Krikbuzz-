@@ -6,18 +6,26 @@ export type SocketStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 interface UseMatchSocketOptions {
   matchId: string;
   initialSeq: number;
+  enabled?: boolean;
   onBall: (ball: BallMessage) => void;
   onEvent: (event: WsEvent) => void;
 }
 
 /**
  * WebSocket hook that:
+ * - Waits until `enabled` is true (snapshot loaded) before connecting
  * - Connects to /ws?matchId=<id>&since=<lastSeq>
  * - Tracks lastSeq and ignores duplicates
  * - Fetches /api/matches/:id/balls?since= if a sequence gap appears
  * - Reconnects with exponential backoff + jitter
  */
-export function useMatchSocket({ matchId, initialSeq, onBall, onEvent }: UseMatchSocketOptions) {
+export function useMatchSocket({
+  matchId,
+  initialSeq,
+  enabled = true,
+  onBall,
+  onEvent,
+}: UseMatchSocketOptions) {
   const [status, setStatus] = useState<SocketStatus>('connecting');
   const [lastSeq, setLastSeq] = useState<number>(initialSeq);
   const lastSeqRef = useRef<number>(initialSeq);
@@ -41,6 +49,13 @@ export function useMatchSocket({ matchId, initialSeq, onBall, onEvent }: UseMatc
   }, [initialSeq]);
 
   useEffect(() => {
+    if (!enabled) return;
+
+    if (initialSeq > lastSeqRef.current) {
+      lastSeqRef.current = initialSeq;
+      setLastSeq(initialSeq);
+    }
+
     let closedByUs = false;
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
@@ -157,7 +172,7 @@ export function useMatchSocket({ matchId, initialSeq, onBall, onEvent }: UseMatc
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [matchId]);
+  }, [matchId, enabled, initialSeq]);
 
   return { status, lastSeq };
 }

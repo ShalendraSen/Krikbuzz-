@@ -23,6 +23,7 @@ import { apiRequest, friendlyErrorMessage } from './api';
 import { AuthModal } from './components/AuthModal';
 import { OverCharts } from './components/Charts';
 import { useMatchSocket } from './hooks/useMatchSocket';
+import { computeRecentSince, createRefetchThrottle, RECENT_BALLS_LIMIT, REFETCH_MIN_INTERVAL_MS } from './matchSync';
 import type {
   BallMessage,
   ChatMessage,
@@ -149,8 +150,17 @@ export default function App() {
   );
 
   const matchId = 'demo';
+  const [snapshotLoaded, setSnapshotLoaded] = useState(false);
+  const [snapshotSeq, setSnapshotSeq] = useState(0);
+  const snapshotSeqRef = useRef(0);
+  const scorecardRef = useRef<ScorecardData | null>(scorecard);
+  const refetchThrottleRef = useRef(createRefetchThrottle(REFETCH_MIN_INTERVAL_MS));
 
-  const fetchMatchAndScorecard = useCallback(async () => {
+  useEffect(() => {
+    scorecardRef.current = scorecard;
+  }, [scorecard]);
+
+  const fetchMatchAndScorecard = useCallback(async (): Promise<MatchSummary | null> => {
     try {
       const [mRes, scRes] = await Promise.all([
         apiRequest<{ matches: MatchSummary[] }>('/api/matches'),
@@ -177,16 +187,18 @@ export default function App() {
           text: last.text,
         });
       }
+      return found;
     } catch (err) {
-      if (!navigator.onLine && scorecard) {
-        setScorecardOfflineAt(scorecard.updatedAt);
+      if (!navigator.onLine && scorecardRef.current) {
+        setScorecardOfflineAt(scorecardRef.current.updatedAt);
       } else {
         setLoadError(friendlyErrorMessage(err));
       }
+      return null;
     } finally {
       setLoading(false);
     }
-  }, [scorecard]);
+  }, []);
 
   const fetchLeaderboard = useCallback(async () => {
     try {
@@ -226,18 +238,26 @@ export default function App() {
     }
   }, []);
 
-  // Initial load + Catch me up
+  // Initial load: load snapshot FIRST, fetch only recent balls, THEN connect WebSocket with since=match.lastSeq
   useEffect(() => {
     const savedSeq = Number(localStorage.getItem(STORAGE_LAST_SEQ) ?? 0);
 
     void (async () => {
-      await Promise.all([fetchMatchAndScorecard(), fetchLeaderboard(), fetchChat()]);
+      const [found] = await Promise.all([
+        fetchMatchAndScorecard(),
+        fetchLeaderboard(),
+        fetchChat(),
+      ]);
+      const latestSeq = found?.lastSeq ?? 0;
+      snapshotSeqRef.current = latestSeq;
+      setSnapshotSeq(latestSeq);
+
       try {
+        const recentSince = computeRecentSince(latestSeq, RECENT_BALLS_LIMIT);
         const recent = await apiRequest<{ balls: BallMessage[] }>(
-          `/api/matches/${matchId}/balls?since=0`,
+          `/api/matches/${matchId}/balls?since=${recentSince}`,
         );
-        setBalls(recent.balls.slice(-40).reverse());
-        const latestSeq = recent.balls[recent.balls.length - 1]?.seq ?? 0;
+        setBalls(recent.balls.slice(-RECENT_BALLS_LIMIT).reverse());
         if (savedSeq > 0 && latestSeq > savedSeq) {
           const cu = await apiRequest<{ ballsCount: number; runs: number; wickets: number }>(
             `/api/matches/${matchId}/catchup?since=${savedSeq}`,
@@ -255,6 +275,7 @@ export default function App() {
       } catch {
         // ignore
       }
+      setSnapshotLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -308,8 +329,11 @@ export default function App() {
         );
       }
 
-      // Periodically refresh openPrediction & scorecard on over completion or wicket
-      if (ball.wicket.isWicket || ball.score.overs.endsWith('.0') || ball.ball === 1) {
+      // Refresh openPrediction & scorecard at most once every 2 s, NEVER for old replayed balls
+      if (
+        (ball.wicket.isWicket || ball.score.overs.endsWith('.0') || ball.ball === 1) &&
+        refetchThrottleRef.current.shouldRefetch(ball.seq, snapshotSeqRef.current, Date.now())
+      ) {
         void fetchMatchAndScorecard();
       }
     },
@@ -346,7 +370,8 @@ export default function App() {
 
   const { status: wsStatus, lastSeq } = useMatchSocket({
     matchId,
-    initialSeq: match?.lastSeq ?? 0,
+    initialSeq: snapshotSeq,
+    enabled: snapshotLoaded,
     onBall: handleBall,
     onEvent: handleWsEvent,
   });
