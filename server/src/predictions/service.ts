@@ -144,18 +144,16 @@ export async function getLeaderboard(
   matchId: string,
   cycle?: number,
 ): Promise<{ cycle: number; leaderboard: LeaderboardEntry[] }> {
-  let targetCycle = cycle;
-  if (targetCycle === undefined) {
-    const m = await db.query<{ current_cycle: number }>(
-      'SELECT current_cycle FROM matches WHERE id = $1',
-      [matchId],
-    );
-    if (!m.rows[0]) {
-      throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
-    }
-    targetCycle = m.rows[0].current_cycle;
+  const m = await db.query<{ current_cycle: number }>(
+    'SELECT current_cycle FROM matches WHERE id = $1',
+    [matchId],
+  );
+  if (!m.rows[0]) {
+    throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
   }
+  const currentCycle = cycle ?? Number(m.rows[0].current_cycle);
 
+  // Keep predictions per cycle, but total points across the entire match
   const res = await db.query<{
     user_id: string | number;
     name: string;
@@ -171,10 +169,10 @@ export async function getLeaderboard(
        COALESCE(SUM(CASE WHEN p.scored_at IS NOT NULL AND NOT p.voided THEN 1 ELSE 0 END), 0) AS total
      FROM predictions p
      JOIN users u ON u.id = p.user_id
-     WHERE p.match_id = $1 AND p.cycle = $2 AND p.scored_at IS NOT NULL AND NOT p.voided
+     WHERE p.match_id = $1 AND p.scored_at IS NOT NULL AND NOT p.voided
      GROUP BY p.user_id, u.name
      ORDER BY points DESC, correct DESC, total ASC, u.name ASC`,
-    [matchId, targetCycle],
+    [matchId],
   );
 
   const leaderboard: LeaderboardEntry[] = [];
@@ -199,7 +197,7 @@ export async function getLeaderboard(
     });
   });
 
-  return { cycle: targetCycle, leaderboard };
+  return { cycle: currentCycle, leaderboard };
 }
 
 export async function scoreOverPredictions(
