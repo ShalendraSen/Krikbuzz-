@@ -29,6 +29,10 @@ export function LiveTab({
   loading,
   latestSummary,
   winProbHistory,
+  teamAShort,
+  teamBShort,
+  teamAColor,
+  teamBColor,
   reactionBurst,
   onReaction,
 }: {
@@ -37,6 +41,10 @@ export function LiveTab({
   loading: boolean;
   latestSummary: SummaryMessage | null;
   winProbHistory: WinProbPoint[];
+  teamAShort?: string;
+  teamBShort?: string;
+  teamAColor?: string;
+  teamBColor?: string;
   reactionBurst: string | null;
   onReaction: (emoji: (typeof REACTIONS)[number]) => void;
 }) {
@@ -242,7 +250,13 @@ export function LiveTab({
 
       {/* Win Probability Line Graph (compact on mobile, also shown nicely in desktop sidebar) */}
       <div className="lg:hidden">
-        <WinProbChart points={winProbHistory} />
+        <WinProbChart
+          points={winProbHistory}
+          teamAShort={teamAShort}
+          teamBShort={teamBShort}
+          teamAColor={teamAColor}
+          teamBColor={teamBColor}
+        />
       </div>
     </div>
   );

@@ -5,13 +5,24 @@
 @layer base {
   html,
   body {
-    @apply bg-slate-950 text-slate-50 overflow-x-hidden;
+    background-color: #081426;
+    color: #ffffff;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
   }
 
   :focus-visible {
-    outline: 2px solid #34d399;
+    outline: 2px solid #1264f5;
     outline-offset: 2px;
   }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

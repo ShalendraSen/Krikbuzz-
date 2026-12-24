@@ -22,10 +22,10 @@ export interface WinProbability {
   teamB: number;
   teamAShort: string;
   teamBShort: string;
+  teamAName?: string;
+  teamBName?: string;
   deltaA: number;
   deltaB: number;
-  MI: number;
-  RCB: number;
 }
 
 export interface WinProbPoint {
@@ -34,6 +34,26 @@ export interface WinProbPoint {
   overLabel: string;
   teamA: number;
   teamB: number;
+}
+
+export interface ShotRecord {
+  innings: 1 | 2;
+  batter: string;
+  runs: number;
+  isWicket: boolean;
+  shot: string;
+  fieldArea: string;
+}
+
+export interface TeamMeta {
+  id: string;
+  name: string;
+  shortName: string;
+  primaryColor: string;
+  chartColor: string;
+  flagCode: string | null;
+  captain?: string;
+  wicketkeeper?: string;
 }
 
 export interface BatterStats {
@@ -107,6 +127,25 @@ export interface MatchSummary {
   title: string;
   teamA: string;
   teamB: string;
+  teamAId?: string;
+  teamBId?: string;
+  teamAShort?: string;
+  teamBShort?: string;
+  teamAColor?: string;
+  teamBColor?: string;
+  teamAChartColor?: string;
+  teamBChartColor?: string;
+  teamAFlag?: string | null;
+  teamBFlag?: string | null;
+  venueId?: string;
+  venue?: string;
+  competitionId?: string;
+  competitionName?: string;
+  stage?: string;
+  fixtureNo?: number | null;
+  holdUntil?: string | null;
+  innings1Score?: { runs: number; wickets: number; overs: string };
+  innings2Score?: { runs: number; wickets: number; overs: string };
   status: 'live' | 'innings_break' | 'completed';
   cycle: number;
   lastSeq: number;
@@ -134,11 +173,20 @@ export interface ScorecardData {
   target: number | null;
   winner: string | null;
   resultText: string | null;
+  holdUntil?: string | null;
+  competitionId?: string;
+  competitionName?: string;
+  stage?: string;
+  venueId?: string;
+  venue?: string;
+  teamA?: TeamMeta;
+  teamB?: TeamMeta;
   openPrediction: { cycle?: number; innings: 1 | 2; over: number };
   innings1: InningsState;
   innings2: InningsState;
   winProbability: WinProbability | null;
   winProbabilityHistory: WinProbPoint[];
+  shotHistory?: ShotRecord[];
   summaries: Array<{
     innings: number;
     highlights: Array<{ key: string; label: string; value: string }>;
@@ -219,6 +267,7 @@ export interface SummaryMessage {
 export interface VenueStatsReport {
   available: boolean;
   reason?: string;
+  venueId?: string;
   venue: string;
   source: string;
   matchCount: number;
@@ -249,6 +298,7 @@ export interface VenueStatsReport {
 export interface WeatherReport {
   available: boolean;
   status: 'ok' | 'unavailable';
+  venueId?: string;
   venue: string;
   source: string;
   condition?: string;
@@ -256,6 +306,132 @@ export interface WeatherReport {
   humidityPct?: number;
   rainChancePct?: number;
   fetchedAt?: string;
+}
+
+export interface CompetitionSummary {
+  id: string;
+  name: string;
+  shortName: string;
+  kind: 'ipl' | 'series';
+  season: string;
+  status: string;
+  cycle: number;
+  winnerTeamId: string | null;
+  winnerName: string | null;
+  completedCount: number;
+  totalMatchesLabel: string;
+  seriesSummary: SeriesScoreSummary | null;
+}
+
+export interface SeriesScoreSummary {
+  kind: 'series';
+  teamAId: string;
+  teamAName: string;
+  teamAShort: string;
+  teamAWins: number;
+  teamBId: string;
+  teamBName: string;
+  teamBShort: string;
+  teamBWins: number;
+  ties: number;
+  played: number;
+  summaryText: string;
+}
+
+export interface StandingsRow {
+  rank: number;
+  teamId: string;
+  teamName: string;
+  shortName: string;
+  primaryColor: string;
+  played: number;
+  won: number;
+  lost: number;
+  tied: number;
+  points: number;
+  nrr: number;
+  last5: Array<'W' | 'L' | 'T'>;
+  qualified: boolean;
+}
+
+export interface FixtureTeam {
+  id: string;
+  name: string;
+  shortName: string;
+  flagCode: string | null;
+  primaryColor: string;
+  runs?: number;
+  wickets?: number;
+  overs?: string;
+}
+
+export interface FixtureItem {
+  fixtureNo: number;
+  stage: string;
+  status: 'live' | 'upcoming' | 'completed';
+  matchId: string | null;
+  venueId: string;
+  venueName: string;
+  teamA: FixtureTeam;
+  teamB: FixtureTeam;
+  winnerTeamId?: string | null;
+  winnerName?: string | null;
+  isTie?: boolean;
+  resultText?: string | null;
+}
+
+export interface CompetitionFixturesData {
+  competitionId: string;
+  cycle: number;
+  live: FixtureItem[];
+  upcoming: FixtureItem[];
+  results: FixtureItem[];
+}
+
+export interface CompetitionStatsData {
+  competitionId: string;
+  mostRuns: Array<{
+    rank: number;
+    teamId: string;
+    teamShort: string;
+    playerName: string;
+    runs: number;
+    balls: number;
+    innings: number;
+    fours: number;
+    sixes: number;
+    strikeRate: number;
+  }>;
+  mostWickets: Array<{
+    rank: number;
+    teamId: string;
+    teamShort: string;
+    playerName: string;
+    wickets: number;
+    runsConceded: number;
+    overs: string;
+    economy: number;
+  }>;
+  highestScores: Array<{
+    rank: number;
+    teamId: string;
+    teamShort: string;
+    playerName: string;
+    runs: number;
+    balls: number;
+    notOut: boolean;
+    display: string;
+  }>;
+  bestSpells: Array<{
+    rank: number;
+    teamId: string;
+    teamShort: string;
+    playerName: string;
+    wickets: number;
+    runsConceded: number;
+    overs: string;
+    display: string;
+  }>;
 }
 
 export type WsEvent =

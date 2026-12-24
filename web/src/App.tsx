@@ -1,23 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   ClipboardList,
+  Home,
   Info,
+  LogIn,
+  LogOut,
   MessageSquare,
+  PieChart,
   RefreshCw,
   Sparkles,
   Trophy,
 } from 'lucide-react';
 import { apiRequest, friendlyErrorMessage } from './api';
 import { AdminBar } from './components/AdminBar';
+import { AnalyticsTab } from './components/AnalyticsTab';
 import { AskTab } from './components/AskTab';
 import { AuthModal } from './components/AuthModal';
 import { ChatTab } from './components/ChatTab';
+import { HomeView } from './components/HomeView';
 import { LiveTab } from './components/LiveTab';
 import { MatchInfoTab } from './components/MatchInfoTab';
 import { PredictTab } from './components/PredictTab';
 import { ScoreHeader, type HeaderScoreModel } from './components/ScoreHeader';
 import { ScorecardTab } from './components/ScorecardTab';
+import { SeriesView } from './components/SeriesView';
+import { StatsView } from './components/StatsView';
 import { WinProbChart } from './components/WinProbChart';
 import { useMatchSocket } from './hooks/useMatchSocket';
 import {
@@ -29,6 +38,8 @@ import {
 import type {
   BallMessage,
   ChatMessage,
+  CompetitionFixturesData,
+  CompetitionSummary,
   LeaderboardEntry,
   MatchSummary,
   MyPrediction,
@@ -39,11 +50,13 @@ import type {
   WsEvent,
 } from './types';
 
-type TabId = 'live' | 'scorecard' | 'info' | 'predict' | 'chat' | 'ask';
+type TopView = 'home' | 'series' | 'stats' | 'match';
+type TabId = 'live' | 'scorecard' | 'analytics' | 'info' | 'predict' | 'chat' | 'ask';
 
 const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'live', label: 'Live', icon: Activity },
   { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
+  { id: 'analytics', label: 'Analytics', icon: PieChart },
   { id: 'info', label: 'Match Info', icon: Info },
   { id: 'predict', label: 'Predict', icon: Trophy },
   { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -79,7 +92,18 @@ export default function App() {
   const [user, setUser] = useState<User | null>(initialAuth.user);
   const [authOpen, setAuthOpen] = useState(false);
 
+  const [view, setView] = useState<TopView>('home');
+  const [selectedCompId, setSelectedCompId] = useState('ipl-2027');
+  const [matchId, setMatchId] = useState('demo');
   const [activeTab, setActiveTab] = useState<TabId>('live');
+
+  // Top-level multi-match data
+  const [allMatches, setAllMatches] = useState<MatchSummary[]>([]);
+  const [competitions, setCompetitions] = useState<CompetitionSummary[]>([]);
+  const [iplFixtures, setIplFixtures] = useState<CompetitionFixturesData | null>(null);
+  const [seriesFixtures, setSeriesFixtures] = useState<CompetitionFixturesData | null>(null);
+
+  // Selected match data
   const [match, setMatch] = useState<MatchSummary | null>(null);
   const [scorecard, setScorecard] = useState<ScorecardData | null>(() => {
     try {
@@ -127,7 +151,7 @@ export default function App() {
   const [simBusy, setSimBusy] = useState(false);
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
 
-  // Web push state (Phase 10b)
+  // Web push state
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushSubscribed, setPushSubscribed] = useState(false);
 
@@ -138,7 +162,6 @@ export default function App() {
     [],
   );
 
-  const matchId = 'demo';
   const [snapshotLoaded, setSnapshotLoaded] = useState(false);
   const [snapshotSeq, setSnapshotSeq] = useState(0);
   const snapshotSeqRef = useRef(0);
@@ -149,96 +172,148 @@ export default function App() {
     scorecardRef.current = scorecard;
   }, [scorecard]);
 
-  const fetchMatchAndScorecard = useCallback(async (): Promise<MatchSummary | null> => {
+  const fetchOverview = useCallback(async () => {
     try {
-      const [mRes, scRes] = await Promise.all([
+      const [mRes, cRes, iplF, serF] = await Promise.all([
         apiRequest<{ matches: MatchSummary[] }>('/api/matches'),
-        apiRequest<ScorecardData>(`/api/matches/${matchId}/scorecard`),
+        apiRequest<{ competitions: CompetitionSummary[] }>('/api/competitions').catch(() => ({
+          competitions: [],
+        })),
+        apiRequest<CompetitionFixturesData>('/api/competitions/ipl-2027/fixtures').catch(() => null),
+        apiRequest<CompetitionFixturesData>('/api/competitions/ind-sl-2026/fixtures').catch(() => null),
       ]);
-      const found = mRes.matches.find((m) => m.id === matchId) ?? mRes.matches[0] ?? null;
-      setMatch(found);
-      setScorecard(scRes);
-      if (scRes.winProbabilityHistory?.length) {
-        setWinProbHistory(scRes.winProbabilityHistory.slice(-120));
-      }
-      setScorecardOfflineAt(null);
+      setAllMatches(mRes.matches);
+      setCompetitions(cRes.competitions);
+      if (iplF) setIplFixtures(iplF);
+      if (serF) setSeriesFixtures(serF);
       setLoadError(null);
-      try {
-        localStorage.setItem(STORAGE_SCORECARD, JSON.stringify(scRes));
-      } catch {
-        // ignore storage quota
-      }
-      if (scRes.summaries.length > 0) {
-        const last = scRes.summaries[scRes.summaries.length - 1];
-        setLatestSummary({
-          type: 'summary',
-          matchId,
-          cycle: scRes.cycle,
-          innings: last.innings as 1 | 2,
-          highlights: last.highlights,
-          text: last.text,
-        });
-      }
-      return found;
+      return mRes.matches;
     } catch (err) {
       if (!navigator.onLine && scorecardRef.current) {
         setScorecardOfflineAt(scorecardRef.current.updatedAt);
       } else {
         setLoadError(friendlyErrorMessage(err));
       }
-      return null;
+      return [];
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const fetchLeaderboard = useCallback(async () => {
+  const fetchMatchAndScorecard = useCallback(
+    async (targetId = matchId): Promise<MatchSummary | null> => {
+      try {
+        const [mRes, scRes] = await Promise.all([
+          apiRequest<{ matches: MatchSummary[] }>('/api/matches'),
+          apiRequest<ScorecardData>(`/api/matches/${targetId}/scorecard`),
+        ]);
+        setAllMatches(mRes.matches);
+        const found = mRes.matches.find((m) => m.id === targetId) ?? mRes.matches[0] ?? null;
+        setMatch(found);
+        setScorecard(scRes);
+        if (scRes.winProbabilityHistory?.length) {
+          setWinProbHistory(scRes.winProbabilityHistory.slice(-120));
+        } else {
+          setWinProbHistory([]);
+        }
+        setScorecardOfflineAt(null);
+        setLoadError(null);
+        try {
+          localStorage.setItem(STORAGE_SCORECARD, JSON.stringify(scRes));
+        } catch {
+          // ignore storage quota
+        }
+        if (scRes.summaries.length > 0) {
+          const last = scRes.summaries[scRes.summaries.length - 1];
+          setLatestSummary({
+            type: 'summary',
+            matchId: targetId,
+            cycle: scRes.cycle,
+            innings: last.innings as 1 | 2,
+            highlights: last.highlights,
+            text: last.text,
+          });
+        } else {
+          setLatestSummary(null);
+        }
+        return found;
+      } catch (err) {
+        if (!navigator.onLine && scorecardRef.current) {
+          setScorecardOfflineAt(scorecardRef.current.updatedAt);
+        } else {
+          setLoadError(friendlyErrorMessage(err));
+        }
+        return null;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [matchId],
+  );
+
+  const fetchLeaderboard = useCallback(async (targetId = matchId) => {
     try {
       const res = await apiRequest<{ leaderboard: LeaderboardEntry[] }>(
-        `/api/matches/${matchId}/leaderboard`,
+        `/api/matches/${targetId}/leaderboard`,
       );
       setLeaderboard(res.leaderboard);
     } catch {
       // ignore
     }
-  }, []);
+  }, [matchId]);
 
-  const fetchMyPredictions = useCallback(async () => {
+  const fetchMyPredictions = useCallback(async (targetId = matchId) => {
     if (!token) {
       setMyPredictions([]);
       return;
     }
     try {
       const res = await apiRequest<{ predictions: MyPrediction[] }>(
-        `/api/matches/${matchId}/predictions/me`,
+        `/api/matches/${targetId}/predictions/me`,
         { token },
       );
       setMyPredictions(res.predictions);
     } catch {
       // ignore
     }
-  }, [token]);
+  }, [matchId, token]);
 
-  const fetchChat = useCallback(async () => {
+  const fetchChat = useCallback(async (targetId = matchId) => {
     try {
       const res = await apiRequest<{ messages: ChatMessage[] }>(
-        `/api/matches/${matchId}/chat?limit=50`,
+        `/api/matches/${targetId}/chat?limit=50`,
       );
       setChatMessages(res.messages);
     } catch {
       // ignore
     }
-  }, []);
+  }, [matchId]);
 
-  // Initial load: load snapshot FIRST, fetch only recent balls, THEN connect WebSocket with since=match.lastSeq
+  // Initial load: load overview + default match snapshot first, THEN connect WS
   useEffect(() => {
-    const savedSeq = Number(localStorage.getItem(STORAGE_LAST_SEQ) ?? 0);
+    void fetchOverview();
+    const timer = window.setInterval(() => {
+      if (view === 'home') void fetchOverview();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [fetchOverview, view]);
+
+  useEffect(() => {
+    setSnapshotLoaded(false);
+    setBalls([]);
+    setCatchup(null);
+    setAskHistory([]);
+    setPredictMsg(null);
+    setChatError(null);
+    refetchThrottleRef.current = createRefetchThrottle(REFETCH_MIN_INTERVAL_MS);
+
+    const savedSeq = Number(localStorage.getItem(`${STORAGE_LAST_SEQ}_${matchId}`) ?? 0);
 
     void (async () => {
       const [found] = await Promise.all([
-        fetchMatchAndScorecard(),
-        fetchLeaderboard(),
-        fetchChat(),
+        fetchMatchAndScorecard(matchId),
+        fetchLeaderboard(matchId),
+        fetchChat(matchId),
       ]);
       const latestSeq = found?.lastSeq ?? 0;
       snapshotSeqRef.current = latestSeq;
@@ -250,7 +325,7 @@ export default function App() {
           `/api/matches/${matchId}/balls?since=${recentSince}`,
         );
         setBalls(recent.balls.slice(-RECENT_BALLS_LIMIT).reverse());
-        if (savedSeq > 0 && latestSeq > savedSeq) {
+        if (savedSeq > 0 && latestSeq > savedSeq && latestSeq - savedSeq < 200) {
           const cu = await apiRequest<{ ballsCount: number; runs: number; wickets: number }>(
             `/api/matches/${matchId}/catchup?since=${savedSeq}`,
           );
@@ -270,16 +345,17 @@ export default function App() {
       setSnapshotLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [matchId]);
 
   useEffect(() => {
-    void fetchMyPredictions();
-  }, [fetchMyPredictions]);
+    void fetchMyPredictions(matchId);
+  }, [fetchMyPredictions, matchId]);
 
   const handleBall = useCallback(
     (ball: BallMessage) => {
+      if (ball.matchId !== matchId) return;
       try {
-        localStorage.setItem(STORAGE_LAST_SEQ, String(ball.seq));
+        localStorage.setItem(`${STORAGE_LAST_SEQ}_${matchId}`, String(ball.seq));
       } catch {
         // ignore
       }
@@ -323,7 +399,6 @@ export default function App() {
         };
       });
 
-      // Accessibility announcements for wickets, boundaries, and over completions
       if (ball.wicket.isWicket) {
         setAnnouncement(
           `Wicket! ${ball.wicket.batter ?? ball.batter} out off ${ball.bowler}. Score ${ball.score.runs} for ${ball.score.wickets}.`,
@@ -333,24 +408,23 @@ export default function App() {
       } else if (ball.runs === 4 && !ball.extras.type) {
         setAnnouncement(`Four! ${ball.batter} hits a four. Score ${ball.score.runs} for ${ball.score.wickets}.`);
       } else if (ball.score.overs.endsWith('.0') && !ball.extras.type) {
-        setAnnouncement(
-          `End of over ${ball.over}. Score ${ball.score.runs} for ${ball.score.wickets}.`,
-        );
+        setAnnouncement(`End of over ${ball.over}. Score ${ball.score.runs} for ${ball.score.wickets}.`);
       }
 
-      // Refresh openPrediction & scorecard at most once every 2 s, NEVER for old replayed balls
+      // Refetch match and scorecard at most once every 2 s, never for old replayed balls
       if (
         (ball.wicket.isWicket || ball.score.overs.endsWith('.0') || ball.ball === 1) &&
         refetchThrottleRef.current.shouldRefetch(ball.seq, snapshotSeqRef.current, Date.now())
       ) {
-        void fetchMatchAndScorecard();
+        void fetchMatchAndScorecard(matchId);
       }
     },
-    [fetchMatchAndScorecard],
+    [fetchMatchAndScorecard, matchId],
   );
 
   const handleWsEvent = useCallback(
     (evt: WsEvent) => {
+      if (evt.matchId !== matchId) return;
       if (evt.type === 'commentary') {
         setBalls((prev) =>
           prev.map((b) => (b.seq === evt.seq ? { ...b, commentary: evt.text } : b)),
@@ -362,19 +436,19 @@ export default function App() {
         });
       } else if (evt.type === 'leaderboard') {
         setLeaderboard(evt.leaderboard);
-        void fetchMyPredictions();
+        void fetchMyPredictions(matchId);
       } else if (evt.type === 'prediction_result') {
-        void fetchMyPredictions();
-        void fetchLeaderboard();
+        void fetchMyPredictions(matchId);
+        void fetchLeaderboard(matchId);
       } else if (evt.type === 'summary') {
         setLatestSummary(evt);
-        void fetchMatchAndScorecard();
+        void fetchMatchAndScorecard(matchId);
       } else if (evt.type === 'reaction') {
         setReactionBurst(`${evt.emoji} ${evt.count}`);
         window.setTimeout(() => setReactionBurst(null), 1600);
       }
     },
-    [fetchLeaderboard, fetchMatchAndScorecard, fetchMyPredictions],
+    [fetchLeaderboard, fetchMatchAndScorecard, fetchMyPredictions, matchId],
   );
 
   const { status: wsStatus } = useMatchSocket({
@@ -418,6 +492,19 @@ export default function App() {
     }
   };
 
+  const openMatch = (id: string) => {
+    setMatchId(id);
+    setActiveTab('live');
+    setView('match');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openSeries = (compId: string) => {
+    setSelectedCompId(compId);
+    setView('series');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const submitPrediction = async (bucket: '0-5' | '6-10' | '11+') => {
     if (!token) {
       setAuthOpen(true);
@@ -437,7 +524,7 @@ export default function App() {
         kind: 'ok',
         text: `Locked in "${bucket}" for innings ${open.innings}, over ${open.over}.`,
       });
-      await fetchMyPredictions();
+      await fetchMyPredictions(matchId);
     } catch (err) {
       setPredictMsg({ kind: 'err', text: friendlyErrorMessage(err) });
     } finally {
@@ -529,7 +616,7 @@ export default function App() {
         { method: 'POST', token, body: { balls: count } },
       );
       setSimFeedback(`Bowled ${res.simulated} ball(s).`);
-      await fetchMatchAndScorecard();
+      await fetchMatchAndScorecard(matchId);
     } catch (err) {
       setSimFeedback(friendlyErrorMessage(err));
     } finally {
@@ -616,6 +703,14 @@ export default function App() {
     const srcSc = scorecard;
     if (!srcMatch && !srcSc) return null;
 
+    const teamAShort = srcMatch?.teamAShort ?? srcSc?.teamA?.shortName ?? 'Team A';
+    const teamBShort = srcMatch?.teamBShort ?? srcSc?.teamB?.shortName ?? 'Team B';
+    const teamAColor = srcMatch?.teamAChartColor ?? srcSc?.teamA?.chartColor ?? '#1264F5';
+    const teamBColor = srcMatch?.teamBChartColor ?? srcSc?.teamB?.chartColor ?? '#EF4444';
+    const teamAFlag = srcMatch?.teamAFlag ?? srcSc?.teamA?.flagCode ?? null;
+    const teamBFlag = srcMatch?.teamBFlag ?? srcSc?.teamB?.flagCode ?? null;
+    const venue = srcMatch?.venue ?? srcSc?.venue ?? 'Cricket Stadium';
+
     const inn1 = srcSc?.innings1 ?? null;
     const inn2 = srcSc?.innings2 ?? null;
     const isInn2 = (srcMatch?.innings ?? srcSc?.currentInnings ?? 1) === 2;
@@ -633,8 +728,15 @@ export default function App() {
         : null;
 
     return {
-      battingTeam: srcMatch?.battingTeam ?? (isInn2 ? 'Royal Challengers Bengaluru' : 'Mumbai Indians'),
-      bowlingTeam: srcMatch?.bowlingTeam ?? (isInn2 ? 'Mumbai Indians' : 'Royal Challengers Bengaluru'),
+      teamAShort,
+      teamBShort,
+      teamAColor,
+      teamBColor,
+      teamAFlag,
+      teamBFlag,
+      venue,
+      battingTeam: srcMatch?.battingTeam ?? (isInn2 ? teamBShort : teamAShort),
+      bowlingTeam: srcMatch?.bowlingTeam ?? (isInn2 ? teamAShort : teamBShort),
       runs,
       wickets,
       overs,
@@ -648,191 +750,292 @@ export default function App() {
       offlineUpdatedAt:
         scorecardOfflineAt || (!srcMatch && srcSc && !navigator.onLine ? srcSc.updatedAt : null),
       inn1Score: inn1
-        ? { short: 'MI', score: `${inn1.runs}/${inn1.wickets}`, overs: inn1.overs }
-        : isInn2
-        ? null
-        : { short: 'MI', score: `${runs}/${wickets}`, overs },
+        ? { short: teamAShort, score: `${inn1.runs}/${inn1.wickets}`, overs: inn1.overs }
+        : { short: teamAShort, score: `${runs}/${wickets}`, overs },
       inn2Score:
         inn2 && (inn2.legalBalls > 0 || inn2.runs > 0 || isInn2)
-          ? { short: 'RCB', score: `${isInn2 ? runs : inn2.runs}/${isInn2 ? wickets : inn2.wickets}`, overs: isInn2 ? overs : inn2.overs }
+          ? {
+              short: teamBShort,
+              score: `${isInn2 ? runs : inn2.runs}/${isInn2 ? wickets : inn2.wickets}`,
+              overs: isInn2 ? overs : inn2.overs,
+            }
           : null,
     };
   }, [match, scorecard, scorecardOfflineAt]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50">
+    <div className="min-h-screen bg-[#081426] text-white">
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
 
-      <ScoreHeader
-        headerScore={headerScore}
-        scorecard={scorecard}
-        loading={loading}
-        wsStatus={wsStatus}
-        user={user}
-        pushEnabled={pushEnabled}
-        pushSubscribed={pushSubscribed}
-        tabs={TABS}
-        activeTab={activeTab}
-        offlineLabel="Offline — last updated at"
-        onSelectTab={setActiveTab}
-        onTabKeyDown={handleTabKeyDown}
-        onTogglePush={() => void togglePush()}
-        onOpenAuth={() => setAuthOpen(true)}
-        onLogout={handleLogout}
-      />
-
-      <main className="mx-auto max-w-5xl px-3 py-3 sm:px-4">
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
-          {/* Primary Column */}
-          <div className="min-w-0 space-y-3">
-            {loadError && (
-              <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-100">
-                <span>{loadError}</span>
-                <button
-                  type="button"
-                  onClick={() => void fetchMatchAndScorecard()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 font-medium text-white"
-                >
-                  <RefreshCw className="h-3 w-3" /> Retry
-                </button>
-              </div>
-            )}
-
-            {wsStatus === 'reconnecting' && (
-              <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                Reconnecting to live feed… missed balls will replay automatically in order.
-              </div>
-            )}
-
-            {catchup && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
-                <span>
-                  <strong>Since you left:</strong> {catchup.runs} runs, {catchup.wickets} wicket
-                  {catchup.wickets === 1 ? '' : 's'} ({catchup.ballsCount} balls replayed).
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCatchup(null)}
-                  className="rounded px-2 py-0.5 text-emerald-300 hover:bg-emerald-900/50"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            {user?.role === 'admin' && (
-              <AdminBar
-                simBusy={simBusy}
-                simFeedback={simFeedback}
-                opsOpen={opsOpen}
-                opsData={opsData}
-                onSimulate={(c) => void triggerSimulate(c)}
-                onToggleOps={() => void toggleOpsPanel()}
-              />
-            )}
-
-            {activeTab === 'live' && (
-              <LiveTab
-                activeInnings={activeInnings}
-                balls={balls}
-                loading={loading}
-                latestSummary={latestSummary}
-                winProbHistory={winProbHistory}
-                reactionBurst={reactionBurst}
-                onReaction={(em) => void sendReaction(em)}
-              />
-            )}
-
-            {activeTab === 'scorecard' && (
-              <ScorecardTab scorecard={scorecard} scorecardOfflineAt={scorecardOfflineAt} />
-            )}
-
-            {activeTab === 'info' && <MatchInfoTab matchId={matchId} />}
-
-            {activeTab === 'predict' && (
-              <PredictTab
-                match={match}
-                user={user}
-                myPredictions={myPredictions}
-                leaderboard={leaderboard}
-                predictBusy={predictBusy}
-                predictMsg={predictMsg}
-                streak={streak}
-                onSubmit={(b) => void submitPrediction(b)}
-                onOpenAuth={() => setAuthOpen(true)}
-              />
-            )}
-
-            {activeTab === 'chat' && (
-              <ChatTab
-                messages={chatMessages}
-                user={user}
-                text={chatText}
-                busy={chatBusy}
-                error={chatError}
-                onTextChange={setChatText}
-                onSubmit={submitChat}
-                onOpenAuth={() => setAuthOpen(true)}
-              />
-            )}
-
-            {activeTab === 'ask' && (
-              <AskTab
-                user={user}
-                question={askQuestion}
-                history={askHistory}
-                busy={askBusy}
-                error={askError}
-                listening={listening}
-                speechSupported={speechSupported}
-                onQuestionChange={setAskQuestion}
-                onToggleVoice={toggleVoiceInput}
-                onSubmit={submitAsk}
-                onOpenAuth={() => setAuthOpen(true)}
-              />
-            )}
-          </div>
-
-          {/* Desktop Sidebar */}
-          <aside className="hidden space-y-3 lg:block">
-            <WinProbChart points={winProbHistory} />
-
-            <section className="rounded-xl border border-slate-800 bg-slate-900 p-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Leaderboard
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('predict')}
-                  className="text-[11px] text-emerald-400 hover:underline"
-                >
-                  Predict
-                </button>
-              </div>
-              {leaderboard.length === 0 ? (
-                <p className="mt-2 text-xs text-slate-400">
-                  No scored predictions yet.
+      {view === 'match' ? (
+        <ScoreHeader
+          headerScore={headerScore}
+          scorecard={scorecard}
+          loading={loading}
+          wsStatus={wsStatus}
+          user={user}
+          pushEnabled={pushEnabled}
+          pushSubscribed={pushSubscribed}
+          tabs={TABS}
+          activeTab={activeTab}
+          offlineLabel="Offline — last updated at"
+          onSelectTab={setActiveTab}
+          onTabKeyDown={handleTabKeyDown}
+          onTogglePush={() => void togglePush()}
+          onOpenAuth={() => setAuthOpen(true)}
+          onLogout={handleLogout}
+          onBackHome={() => setView('home')}
+        />
+      ) : (
+        <header className="sticky top-0 z-30 border-b border-[#244270] bg-[#081426]/95 backdrop-blur">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#1264F5] text-xs font-extrabold text-white">
+                KB
+              </span>
+              <div>
+                <h1 className="text-base font-extrabold leading-tight tracking-tight text-white">
+                  Krikbuzz Live
+                </h1>
+                <p className="text-[10px] font-medium uppercase tracking-wider text-slate-300">
+                  IPL 2027 &amp; IND vs SL · Simulated
                 </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {user ? (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#244270] bg-[#0D1E38] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#122748]"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="max-w-[72px] truncate">{user.name}</span>
+                </button>
               ) : (
-                <ol className="mt-2 divide-y divide-slate-800 text-xs">
-                  {leaderboard.slice(0, 5).map((entry) => (
-                    <li key={entry.userId} className="flex items-center justify-between py-1.5">
-                      <span className="truncate text-slate-200">
-                        <strong className="mr-1.5 font-mono text-emerald-400">#{entry.rank}</strong>
-                        {entry.name}
-                      </span>
-                      <span className="font-mono font-semibold text-white">{entry.points}</span>
-                    </li>
-                  ))}
-                </ol>
+                <button
+                  type="button"
+                  onClick={() => setAuthOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#1264F5] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0E52CC]"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  Sign in
+                </button>
               )}
-            </section>
-          </aside>
-        </div>
+            </div>
+          </div>
+        </header>
+      )}
+
+      <main className="mx-auto max-w-5xl px-3 py-4 sm:px-4">
+        {scorecardOfflineAt && view !== 'match' && (
+          <div className="mb-3 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-100">
+            Offline — last updated at {new Date(scorecardOfflineAt).toLocaleTimeString()}
+            {headerScore ? ` · ${headerScore.teamAShort} ${headerScore.runs}/${headerScore.wickets}` : ''}
+          </div>
+        )}
+
+        {loadError && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-100"
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void fetchOverview()}
+              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 font-medium text-white"
+            >
+              <RefreshCw className="h-3 w-3" /> Retry
+            </button>
+          </div>
+        )}
+
+        {view === 'home' && (
+          <HomeView
+            matches={allMatches}
+            competitions={competitions}
+            iplFixtures={iplFixtures}
+            seriesFixtures={seriesFixtures}
+            loading={loading}
+            onOpenMatch={openMatch}
+            onOpenSeries={openSeries}
+          />
+        )}
+
+        {view === 'series' && (
+          <SeriesView
+            competitions={competitions}
+            selectedCompId={selectedCompId}
+            onSelectComp={setSelectedCompId}
+            onOpenMatch={openMatch}
+          />
+        )}
+
+        {view === 'stats' && (
+          <StatsView
+            competitions={competitions}
+            selectedCompId={selectedCompId}
+            onSelectComp={setSelectedCompId}
+          />
+        )}
+
+        {view === 'match' && (
+          <div className="grid gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="min-w-0 space-y-3">
+              {wsStatus === 'reconnecting' && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-100"
+                >
+                  Reconnecting to live feed… missed balls will replay automatically in order.
+                </div>
+              )}
+
+              {catchup && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#19C37D]/40 bg-[#19C37D]/15 px-3 py-2 text-xs text-white">
+                  <span>
+                    <strong>Since you left:</strong> {catchup.runs} runs, {catchup.wickets} wicket
+                    {catchup.wickets === 1 ? '' : 's'} ({catchup.ballsCount} balls replayed).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCatchup(null)}
+                    className="rounded px-2 py-0.5 text-slate-100 hover:bg-white/10"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {user?.role === 'admin' && (
+                <AdminBar
+                  simBusy={simBusy}
+                  simFeedback={simFeedback}
+                  opsOpen={opsOpen}
+                  opsData={opsData}
+                  onSimulate={(c) => void triggerSimulate(c)}
+                  onToggleOps={() => void toggleOpsPanel()}
+                />
+              )}
+
+              {activeTab === 'live' && (
+                <LiveTab
+                  activeInnings={activeInnings}
+                  balls={balls}
+                  loading={loading}
+                  latestSummary={latestSummary}
+                  winProbHistory={winProbHistory}
+                  teamAShort={headerScore?.teamAShort}
+                  teamBShort={headerScore?.teamBShort}
+                  teamAColor={headerScore?.teamAColor}
+                  teamBColor={headerScore?.teamBColor}
+                  reactionBurst={reactionBurst}
+                  onReaction={(em) => void sendReaction(em)}
+                />
+              )}
+
+              {activeTab === 'scorecard' && (
+                <ScorecardTab scorecard={scorecard} scorecardOfflineAt={scorecardOfflineAt} />
+              )}
+
+              {activeTab === 'analytics' && <AnalyticsTab scorecard={scorecard} />}
+
+              {activeTab === 'info' && <MatchInfoTab matchId={matchId} />}
+
+              {activeTab === 'predict' && (
+                <PredictTab
+                  match={match}
+                  user={user}
+                  myPredictions={myPredictions}
+                  leaderboard={leaderboard}
+                  predictBusy={predictBusy}
+                  predictMsg={predictMsg}
+                  streak={streak}
+                  onSubmit={(b) => void submitPrediction(b)}
+                  onOpenAuth={() => setAuthOpen(true)}
+                />
+              )}
+
+              {activeTab === 'chat' && (
+                <ChatTab
+                  messages={chatMessages}
+                  user={user}
+                  text={chatText}
+                  busy={chatBusy}
+                  error={chatError}
+                  onTextChange={setChatText}
+                  onSubmit={submitChat}
+                  onOpenAuth={() => setAuthOpen(true)}
+                />
+              )}
+
+              {activeTab === 'ask' && (
+                <AskTab
+                  user={user}
+                  question={askQuestion}
+                  history={askHistory}
+                  busy={askBusy}
+                  error={askError}
+                  listening={listening}
+                  speechSupported={speechSupported}
+                  onQuestionChange={setAskQuestion}
+                  onToggleVoice={toggleVoiceInput}
+                  onSubmit={submitAsk}
+                  onOpenAuth={() => setAuthOpen(true)}
+                />
+              )}
+            </div>
+
+            <aside className="hidden space-y-3 lg:block">
+              <WinProbChart
+                points={winProbHistory}
+                teamAShort={headerScore?.teamAShort}
+                teamBShort={headerScore?.teamBShort}
+                teamAColor={headerScore?.teamAColor}
+                teamBColor={headerScore?.teamBColor}
+              />
+            </aside>
+          </div>
+        )}
       </main>
+
+      {/* Floating Bottom Navigation Bar: Home, Series, Stats */}
+      <nav
+        aria-label="Primary navigation"
+        className="fixed inset-x-0 bottom-3 z-40 mx-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-[#244270] bg-[#0D1E38]/95 p-1.5 shadow-2xl backdrop-blur"
+      >
+        <div className="grid grid-cols-3 gap-1">
+          {[
+            { id: 'home' as const, label: 'Home', icon: Home },
+            { id: 'series' as const, label: 'Series', icon: Trophy },
+            { id: 'stats' as const, label: 'Stats', icon: BarChart3 },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = view === item.id || (view === 'match' && item.id === 'home');
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setView(item.id);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-[11px] font-bold transition ${
+                  active
+                    ? 'bg-[#1264F5] text-white'
+                    : 'text-slate-200 hover:bg-[#122748]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <AuthModal
         open={authOpen}
