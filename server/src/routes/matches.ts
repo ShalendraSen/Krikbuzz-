@@ -280,10 +280,20 @@ export function createMatchRouter(deps: {
     }
   });
 
-  // POST /api/matches/:id/ask (auth)
+  // POST /api/matches/:id/ask (auth + per-user rate limit)
   router.post('/matches/:id/ask', requireAuth, async (req, res, next) => {
     try {
       const matchId = String(req.params.id ?? '');
+      const rl = await rateLimiter.check(`ask:${req.user!.id}`, 10, 60_000, true);
+      if (!rl.allowed) {
+        throw new HttpError(
+          429,
+          'RATE_LIMITED',
+          `Too many questions. Please wait ${rl.retryAfterSeconds}s before asking again.`,
+          { 'Retry-After': String(rl.retryAfterSeconds) },
+        );
+      }
+
       const parsed = askSchema.safeParse(req.body);
       if (!parsed.success) {
         throw new HttpError(
