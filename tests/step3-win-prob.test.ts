@@ -15,7 +15,9 @@ describe('Step 3: exact DP live win probability engine', () => {
     const state = createInitialState('demo', 1);
     const wp = computeWinProbability(state, null);
     expect(Math.round((wp.teamA + wp.teamB) * 10) / 10).toBe(100);
-    expect(wp.MI + wp.RCB).toBeCloseTo(100, 1);
+    expect(wp.teamAShort).toBe('MI');
+    expect(wp.teamBShort).toBe('RCB');
+    expect(wp.teamA + wp.teamB).toBeCloseTo(100, 1);
   });
 
   it('monotonicity in innings 2: fewer runs needed, more balls left, and more wickets left increase RCB win probability', () => {

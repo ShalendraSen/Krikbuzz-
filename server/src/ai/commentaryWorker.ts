@@ -10,6 +10,10 @@ export class CommentaryWorker {
   private readonly wsHub: WsHub;
   private readonly llm: LLMService;
   private readonly batchIntervalMs: number;
+  private readonly rosterProvider?: (matchId: string) => {
+    rosterNames: string[];
+    extraAllowedWords: string[];
+  } | null;
   private readonly pendingByMatch = new Map<string, CommentaryBatchInput[]>();
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -19,11 +23,16 @@ export class CommentaryWorker {
     wsHub: WsHub,
     llm: LLMService,
     batchIntervalMs = 10_000,
+    rosterProvider?: (matchId: string) => {
+      rosterNames: string[];
+      extraAllowedWords: string[];
+    } | null,
   ) {
     this.db = db;
     this.wsHub = wsHub;
     this.llm = llm;
     this.batchIntervalMs = batchIntervalMs;
+    this.rosterProvider = rosterProvider;
   }
 
   public start(): void {
@@ -101,7 +110,14 @@ export class CommentaryWorker {
             if (!ballData) continue;
 
             // Reject any line with invented numbers or unknown player names
-            if (!validateBallCommentaryLine(item.line, ballData)) {
+            const rosterInfo = this.rosterProvider?.(matchId);
+            if (
+              !validateBallCommentaryLine(item.line, {
+                ...ballData,
+                rosterNames: rosterInfo?.rosterNames,
+                extraAllowedWords: rosterInfo?.extraAllowedWords,
+              })
+            ) {
               continue;
             }
 

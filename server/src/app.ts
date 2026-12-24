@@ -7,6 +7,7 @@ import type { AppConfig } from './config.js';
 import type { DbDatabase } from './db/types.js';
 import type { RateLimiter } from './auth/rateLimit.js';
 import type { MatchSimulator } from './simulator/simulator.js';
+import type { MatchOrchestrator } from './simulator/orchestrator.js';
 import type { WsHub } from './ws/hub.js';
 import type { LLMService } from './llm/index.js';
 import type { WebPushService } from './push/service.js';
@@ -24,6 +25,7 @@ export interface AppDeps {
   db: DbDatabase;
   rateLimiter: RateLimiter;
   simulator: MatchSimulator;
+  orchestrator?: MatchOrchestrator;
   wsHub: WsHub;
   llm: LLMService;
   pushService: WebPushService;
@@ -58,6 +60,7 @@ export function createApp(deps?: AppDeps): Express {
       createMatchRouter({
         db: deps.db,
         simulator: deps.simulator,
+        orchestrator: deps.orchestrator,
         wsHub: deps.wsHub,
         llm: deps.llm,
         pushService: deps.pushService,

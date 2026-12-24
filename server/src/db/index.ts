@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import type { AppConfig } from '../config.js';
 import type { DbClient, DbDatabase, QueryResult } from './types.js';
 import { MATCH_TITLE, TEAM_A, TEAM_B } from '../engine/teams.js';
+import { COMPETITIONS, getTeamById } from '../data/competitions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -188,29 +189,50 @@ export async function runMigrations(db: DbDatabase): Promise<void> {
 }
 
 export async function seedDatabase(db: DbDatabase, config: AppConfig): Promise<void> {
+  for (const comp of COMPETITIONS) {
+    await db.query(
+      `INSERT INTO competitions (id, name, short_name, kind, season, status, current_cycle)
+       VALUES ($1, $2, $3, $4, $5, 'live', 1)
+       ON CONFLICT (id) DO NOTHING`,
+      [comp.id, comp.name, comp.shortName, comp.kind, comp.season],
+    );
+  }
+
   const existingMatch = await db.query<{
     id: string;
     team_a: string;
     team_b: string;
+    team_a_id: string | null;
     current_cycle: number;
     last_seq: number;
   }>(
-    'SELECT id, team_a, team_b, current_cycle, last_seq FROM matches WHERE id = $1',
+    'SELECT id, team_a, team_b, team_a_id, current_cycle, last_seq FROM matches WHERE id = $1',
     ['demo'],
   );
 
   if (existingMatch.rows.length === 0) {
     await db.query(
-      `INSERT INTO matches (id, title, team_a, team_b, status, current_cycle, current_innings, next_open_cycle, next_open_innings, next_open_over, last_seq)
-       VALUES ($1, $2, $3, $4, 'live', 1, 1, 1, 1, 1, 0)`,
-      ['demo', MATCH_TITLE, TEAM_A.name, TEAM_B.name],
+      `INSERT INTO matches (
+         id, title, team_a, team_b, status, current_cycle, current_innings,
+         next_open_cycle, next_open_innings, next_open_over, last_seq,
+         competition_id, team_a_id, team_b_id, team_a_short, team_b_short,
+         venue_id, fixture_no, stage
+       )
+       VALUES ($1, $2, $3, $4, 'live', 1, 1, 1, 1, 1, 0, 'ipl-2027', $5, $6, $7, $8, 'chinnaswamy', 1, 'league')`,
+      ['demo', MATCH_TITLE, TEAM_A.name, TEAM_B.name, TEAM_A.id, TEAM_B.id, TEAM_A.shortName, TEAM_B.shortName],
     );
   } else {
     const row = existingMatch.rows[0];
-    // When upgrading rosters from old fictional names to MI vs RCB, start a NEW cycle so names never mix.
-    // Invariant 2: NEVER reset last_seq!
-    if (row.team_a !== TEAM_A.name || row.team_b !== TEAM_B.name) {
-      const nextCycle = Number(row.last_seq) > 0 ? Number(row.current_cycle) + 1 : Number(row.current_cycle);
+    // Preserve multi-match assignments once team_a_id is set; only backfill legacy rows.
+    if (!row.team_a_id) {
+      const teamA = getTeamById('MI');
+      const teamB = getTeamById('RCB');
+      const sameTeams = row.team_a === teamA.name && row.team_b === teamB.name;
+      const nextCycle =
+        !sameTeams && Number(row.last_seq) > 0
+          ? Number(row.current_cycle) + 1
+          : Number(row.current_cycle);
+      // Invariant 2: NEVER reset last_seq!
       await db.query(
         `UPDATE matches
          SET title = $2,
@@ -222,9 +244,26 @@ export async function seedDatabase(db: DbDatabase, config: AppConfig): Promise<v
              next_open_cycle = $5,
              next_open_innings = 1,
              next_open_over = 1,
+             competition_id = COALESCE(competition_id, 'ipl-2027'),
+             team_a_id = $6,
+             team_b_id = $7,
+             team_a_short = $8,
+             team_b_short = $9,
+             venue_id = COALESCE(venue_id, 'chinnaswamy'),
+             stage = COALESCE(stage, 'league'),
              updated_at = NOW()
          WHERE id = $1`,
-        ['demo', MATCH_TITLE, TEAM_A.name, TEAM_B.name, nextCycle],
+        [
+          'demo',
+          MATCH_TITLE,
+          teamA.name,
+          teamB.name,
+          nextCycle,
+          teamA.id,
+          teamB.id,
+          teamA.shortName,
+          teamB.shortName,
+        ],
       );
     }
   }

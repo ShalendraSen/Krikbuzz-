@@ -288,8 +288,12 @@ export function hasDisallowedNumberWordOrMilestone(
  *  - Full-name check always rejects disallowed players sharing a surname with an allowed player.
  *  - First-name check rejects "Jitesh" or "Suyash" when only "Rohit Sharma" is allowed.
  */
-export function hasOnlyAllowedPlayers(candidate: string, allowedPlayers: Set<string>): boolean {
-  const lower = candidate.toLowerCase();
+export function hasOnlyAllowedPlayers(
+  candidate: string,
+  allowedPlayers: Set<string>,
+  knownRoster: Iterable<string> = ALL_PLAYER_NAMES,
+  extraAllowedWords: Iterable<string> = [],
+): boolean {
   const allowedLower = new Set(Array.from(allowedPlayers).map((p) => p.toLowerCase()));
   const allowedTokens = new Set<string>();
   for (const p of allowedLower) {
@@ -297,9 +301,10 @@ export function hasOnlyAllowedPlayers(candidate: string, allowedPlayers: Set<str
       if (part.length >= 2) allowedTokens.add(part);
     }
   }
+  const extraAllowed = new Set(Array.from(extraAllowedWords).map((w) => w.toLowerCase()));
 
   // 1. Reject any known roster player not present in this ball's data (including shared surnames!)
-  for (const known of ALL_PLAYER_NAMES) {
+  for (const known of knownRoster) {
     const kl = known.toLowerCase();
     if (allowedLower.has(kl)) continue;
     if (new RegExp(`\\b${kl.replace(/\s+/g, '\\s+')}\\b`, 'i').test(candidate)) return false;
@@ -320,7 +325,11 @@ export function hasOnlyAllowedPlayers(candidate: string, allowedPlayers: Set<str
     const ml = match.toLowerCase();
     if (!allowedLower.has(ml)) {
       const parts = ml.split(/\s+/);
-      if (parts.some((p) => !allowedTokens.has(p) && !ALLOWED_NON_PLAYER_CAPITALIZED.has(p))) {
+      if (
+        parts.some(
+          (p) => !allowedTokens.has(p) && !ALLOWED_NON_PLAYER_CAPITALIZED.has(p) && !extraAllowed.has(p),
+        )
+      ) {
         return false;
       }
     }
@@ -336,6 +345,7 @@ export function hasOnlyAllowedPlayers(candidate: string, allowedPlayers: Set<str
     const tl = tok.toLowerCase();
     if (allowedTokens.has(tl)) continue;
     if (ALLOWED_NON_PLAYER_CAPITALIZED.has(tl)) continue;
+    if (extraAllowed.has(tl)) continue;
     // Even at index 0, reject unknown capitalized words that aren't in the allow-list (e.g. "Kohli hits 4")
     return false;
   }
@@ -360,6 +370,8 @@ export function validateBallCommentaryLine(
     fielder?: string | null;
     target?: number | null;
     ballsLeft?: number | null;
+    rosterNames?: Iterable<string>;
+    extraAllowedWords?: Iterable<string>;
   },
 ): boolean {
   const trimmed = line.trim();
@@ -413,7 +425,7 @@ export function validateBallCommentaryLine(
 
   const allowedPlayers = new Set<string>([ball.batter, ball.bowler]);
   if (ball.fielder) allowedPlayers.add(ball.fielder);
-  if (!hasOnlyAllowedPlayers(trimmed, allowedPlayers)) {
+  if (!hasOnlyAllowedPlayers(trimmed, allowedPlayers, ball.rosterNames, ball.extraAllowedWords)) {
     return false;
   }
 

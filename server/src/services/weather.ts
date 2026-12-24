@@ -38,10 +38,16 @@ export class WeatherService {
   }
 
   public async getWeather(
-    venueInput: string | VenueDefinition = 'chinnaswamy',
-    nowMs = Date.now(),
+    venueInput: string | VenueDefinition | number = 'chinnaswamy',
+    nowMsArg?: number,
   ): Promise<WeatherReport> {
-    const venue = typeof venueInput === 'string' ? getVenueById(venueInput) : venueInput;
+    const nowMs = typeof venueInput === 'number' ? venueInput : (nowMsArg ?? Date.now());
+    const venue =
+      typeof venueInput === 'number'
+        ? getVenueById('chinnaswamy')
+        : typeof venueInput === 'string'
+        ? getVenueById(venueInput)
+        : venueInput;
     const cached = this.cache.get(venue.id);
     if (cached && nowMs < cached.expiresAt) {
       return cached.report;

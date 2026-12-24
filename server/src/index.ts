@@ -7,7 +7,7 @@ import { createLLMService } from './llm/index.js';
 import { CommentaryWorker } from './ai/commentaryWorker.js';
 import { WebPushService } from './push/service.js';
 import { WsHub } from './ws/hub.js';
-import { MatchSimulator } from './simulator/simulator.js';
+import { LIVE_SLOT_IDS, MatchOrchestrator } from './simulator/orchestrator.js';
 import { reconcilePendingPredictions } from './predictions/service.js';
 import { RedisCoordinator } from './scale/redisCoordinator.js';
 import { createApp } from './app.js';
@@ -23,7 +23,7 @@ async function main() {
 
   let rateLimiter: RateLimiter = new MemoryRateLimiter();
   let redisCoordinator: RedisCoordinator | null = null;
-  let simulatorRef: MatchSimulator | null = null;
+  let orchestratorRef: MatchOrchestrator | null = null;
 
   const server = http.createServer();
 
@@ -35,8 +35,9 @@ async function main() {
         return r.rows.length > 0;
       },
       getBallsSince: async (matchId: string, sinceSeq: number) => {
-        if (!simulatorRef) return [];
-        return simulatorRef.getBallsSince(matchId, sinceSeq);
+        const sim = orchestratorRef?.getSimulator(matchId) ?? orchestratorRef?.getPrimarySimulator();
+        if (!sim) return [];
+        return sim.getBallsSince(matchId, sinceSeq);
       },
     },
     onPublish: config.redisUrl
@@ -50,20 +51,29 @@ async function main() {
       : undefined,
   });
 
-  const commentaryWorker = new CommentaryWorker(db, wsHub, llm, 10_000);
-  const simulator = new MatchSimulator({
+  const commentaryWorker = new CommentaryWorker(
     db,
-    matchId: 'demo',
-    intervalMs: config.simIntervalMs,
+    wsHub,
+    llm,
+    10_000,
+    (matchId) => orchestratorRef?.getRosterInfo(matchId) ?? null,
+  );
+  const orchestrator = new MatchOrchestrator({
+    db,
     wsHub,
     commentaryWorker,
     llm,
     pushService,
+    intervalMs: config.simIntervalMs,
   });
-  simulatorRef = simulator;
+  orchestratorRef = orchestrator;
+  await orchestrator.initialize({ simulateInitialIpl: true });
+  const simulator = orchestrator.getPrimarySimulator();
 
   // Score or void any prediction whose over already finished before restart
-  await reconcilePendingPredictions(db, wsHub, 'demo').catch(() => undefined);
+  for (const slotId of LIVE_SLOT_IDS) {
+    await reconcilePendingPredictions(db, wsHub, slotId).catch(() => undefined);
+  }
 
   if (config.redisUrl) {
     redisCoordinator = new RedisCoordinator(
@@ -71,15 +81,15 @@ async function main() {
       wsHub,
       {
         getBallsBetween: (matchId, afterSeq, beforeSeq) =>
-          simulator.getBallsBetween(matchId, afterSeq, beforeSeq),
+          (orchestrator.getSimulator(matchId) ?? simulator).getBallsBetween(matchId, afterSeq, beforeSeq),
       },
       (isLeader) => {
         if (config.simEnabled) {
           if (isLeader) {
-            simulator.start();
+            orchestrator.start();
             commentaryWorker.start();
           } else {
-            simulator.stop();
+            orchestrator.stop();
             commentaryWorker.stop();
           }
         }
@@ -88,7 +98,7 @@ async function main() {
     await redisCoordinator.start();
     rateLimiter = redisCoordinator.createRateLimiter();
   } else if (config.simEnabled) {
-    simulator.start();
+    orchestrator.start();
     commentaryWorker.start();
   }
 
@@ -97,6 +107,7 @@ async function main() {
     db,
     rateLimiter,
     simulator,
+    orchestrator,
     wsHub,
     llm,
     pushService,
@@ -108,7 +119,7 @@ async function main() {
   });
 
   console.log(
-    `Krikbuzz Live listening on :${config.port} (db=${db.kind}, redis=${config.redisUrl ? 'on' : 'off'}, sim=${config.simEnabled ? `${config.simIntervalMs}ms` : 'off'})`,
+    `Krikbuzz Live listening on :${config.port} (db=${db.kind}, redis=${config.redisUrl ? 'on' : 'off'}, sim=${config.simEnabled ? `${config.simIntervalMs}ms` : 'off'}, slots=${LIVE_SLOT_IDS.join(',')})`,
   );
 
   let shuttingDown = false;
@@ -116,7 +127,7 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`Received ${signal}, shutting down gracefully...`);
-    simulator.stop();
+    orchestrator.stop();
     commentaryWorker.stop();
     if (redisCoordinator) await redisCoordinator.stop();
     await wsHub.close();

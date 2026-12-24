@@ -99,6 +99,22 @@ function collectAllBowlers(state: MatchState): BowlerStats[] {
   return [...state.innings1.bowlers, ...state.innings2.bowlers];
 }
 
+function getMatchPlayerPool(state: MatchState): Set<string> {
+  if (state.config) {
+    return new Set([
+      ...state.config.teamA.batters,
+      ...state.config.teamB.batters,
+      ...collectAllBatters(state).map((b) => b.name),
+      ...collectAllBowlers(state).map((b) => b.name),
+    ]);
+  }
+  return new Set([
+    ...ALL_PLAYER_NAMES,
+    ...collectAllBatters(state).map((b) => b.name),
+    ...collectAllBowlers(state).map((b) => b.name),
+  ]);
+}
+
 function findPlayerByQuery(state: MatchState, query: string): {
   ambiguous?: string[];
   batter?: BatterStats;
@@ -117,8 +133,8 @@ function findPlayerByQuery(state: MatchState, query: string): {
     return { batter: exactBatter, bowler: exactBowler };
   }
 
-  // 2. Check if query is a shared surname (e.g. "sharma" -> Rohit, Jitesh, Suyash)
-  const surnameMatches = getSurnameCounts().get(q);
+  // 2. Check if query is a shared surname in this match's rosters (e.g. "sharma" -> Rohit, Jitesh, Suyash)
+  const surnameMatches = getSurnameCounts(getMatchPlayerPool(state)).get(q);
   if (surnameMatches && surnameMatches.length > 1) {
     return { ambiguous: surnameMatches };
   }
@@ -285,7 +301,7 @@ function isOutOfScopeOrInjection(question: string): boolean {
   return patterns.some((p) => p.test(q));
 }
 
-function extractQueriedPlayerName(question: string): string | null {
+function extractQueriedPlayerName(question: string, state: MatchState): string | null {
   const cleaned = question.trim().replace(/[?!.]+$/g, '');
   const patterns = [
     /^how many runs (?:has|did|does)\s+([a-z][a-z\s'-]{1,40}?)\s+(?:score|scored|made|make)$/i,
@@ -293,22 +309,25 @@ function extractQueriedPlayerName(question: string): string | null {
     /^how (?:did|is)\s+([a-z][a-z\s'-]{1,40}?)\s+(?:do|doing|bat|batting|bowl|bowling|play|playing)$/i,
     /^(?:stats|figures|runs) (?:for|of)\s+([a-z][a-z\s'-]{1,40})$/i,
   ];
+  const teamWords = new Set(['they', 'the team', 'team']);
+  if (state.config) {
+    teamWords.add(state.config.teamA.name.toLowerCase());
+    teamWords.add(state.config.teamA.shortName.toLowerCase());
+    teamWords.add(state.config.teamB.name.toLowerCase());
+    teamWords.add(state.config.teamB.shortName.toLowerCase());
+  } else {
+    teamWords.add('mumbai');
+    teamWords.add('bengaluru');
+    teamWords.add('mi');
+    teamWords.add('rcb');
+    teamWords.add('mumbai indians');
+    teamWords.add('royal challengers bengaluru');
+  }
   for (const re of patterns) {
     const m = cleaned.match(re);
     if (m?.[1]) {
       const candidate = m[1].trim();
-      const lower = candidate.toLowerCase();
-      if (
-        lower === 'they' ||
-        lower === 'the team' ||
-        lower === 'team' ||
-        lower === 'mumbai' ||
-        lower === 'bengaluru' ||
-        lower === 'mi' ||
-        lower === 'rcb' ||
-        lower === 'mumbai indians' ||
-        lower === 'royal challengers bengaluru'
-      ) {
+      if (teamWords.has(candidate.toLowerCase())) {
         return null;
       }
       return candidate;
@@ -337,12 +356,8 @@ function routeWithRules(
     return { tool: 'get_top_wicket_taker', args: {} };
   }
 
-  // Check known roster full names FIRST (so shared surnames like "Rohit Sharma" vs "Jitesh Sharma" never collide)
-  const allNames = new Set([
-    ...ALL_PLAYER_NAMES,
-    ...collectAllBatters(state).map((b) => b.name),
-    ...collectAllBowlers(state).map((b) => b.name),
-  ]);
+  // Check this match's roster full names FIRST (so shared surnames like "Rohit Sharma" vs "Jitesh Sharma" never collide)
+  const allNames = getMatchPlayerPool(state);
   for (const name of allNames) {
     const lower = name.toLowerCase();
     if (new RegExp(`\\b${lower.replace(/\s+/g, '\\s+')}\\b`).test(q)) {
@@ -351,7 +366,7 @@ function routeWithRules(
   }
 
   // Shared surname-only mention (e.g. "sharma") -> disambiguate explicitly
-  for (const [surname, players] of getSurnameCounts().entries()) {
+  for (const [surname, players] of getSurnameCounts(allNames).entries()) {
     if (players.length > 1 && new RegExp(`\\b${surname}\\b`).test(q)) {
       return { tool: 'get_player_stats', args: { playerName: surname } };
     }
@@ -367,7 +382,7 @@ function routeWithRules(
   }
 
   // Check explicit player-query syntax even for players NOT in either team (e.g. "what did virat kohli score?")
-  const queriedPlayer = extractQueriedPlayerName(question);
+  const queriedPlayer = extractQueriedPlayerName(question, state);
   if (queriedPlayer) {
     return { tool: 'get_player_stats', args: { playerName: queriedPlayer } };
   }

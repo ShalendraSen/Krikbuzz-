@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { DbDatabase } from '../db/types.js';
 import type { MatchSimulator } from '../simulator/simulator.js';
+import type { MatchOrchestrator } from '../simulator/orchestrator.js';
 import type { WsHub } from '../ws/hub.js';
 import type { LLMService } from '../llm/index.js';
 import type { WebPushService } from '../push/service.js';
@@ -15,6 +16,8 @@ import {
 import { answerMatchQuestion } from '../ai/askTools.js';
 import { loadSavedVenueStats } from '../services/venueStats.js';
 import { WeatherService } from '../services/weather.js';
+import { COMPETITION_BY_ID, getTeamById } from '../data/competitions.js';
+import { getVenueById } from '../data/venues.js';
 import { HttpError } from '../errors.js';
 
 const simulateSchema = z.object({
@@ -46,6 +49,7 @@ const pushSubSchema = z.object({
 export function createMatchRouter(deps: {
   db: DbDatabase;
   simulator: MatchSimulator;
+  orchestrator?: MatchOrchestrator;
   wsHub: WsHub;
   llm: LLMService;
   pushService: WebPushService;
@@ -54,10 +58,14 @@ export function createMatchRouter(deps: {
   optionalAuth: (req: any, res: any, next: any) => void;
   requireRole: (role: 'admin' | 'fan') => (req: any, res: any, next: any) => void;
 }) {
-  const { db, simulator, wsHub, llm, pushService, rateLimiter, requireAuth, optionalAuth, requireRole } = deps;
+  const { db, simulator, orchestrator, wsHub, llm, pushService, rateLimiter, requireAuth, optionalAuth, requireRole } = deps;
   const router = Router();
   const reactionCounts = new Map<string, Map<string, number>>();
   const weatherService = new WeatherService();
+
+  const resolveSim = (matchId: string): MatchSimulator => {
+    return orchestrator?.getSimulator(matchId) ?? simulator;
+  };
 
   // GET /api/matches -> { matches: [...] }
   router.get('/matches', async (_req, res, next) => {
@@ -67,6 +75,15 @@ export function createMatchRouter(deps: {
         title: string;
         team_a: string;
         team_b: string;
+        team_a_id: string | null;
+        team_b_id: string | null;
+        team_a_short: string | null;
+        team_b_short: string | null;
+        venue_id: string | null;
+        competition_id: string | null;
+        fixture_no: number | null;
+        stage: string | null;
+        hold_until: string | null;
         status: string;
         current_cycle: number;
         last_seq: number;
@@ -74,23 +91,57 @@ export function createMatchRouter(deps: {
         next_open_innings: number;
         next_open_over: number;
       }>(
-        `SELECT id, title, team_a, team_b, status, current_cycle, last_seq, next_open_cycle, next_open_innings, next_open_over
+        `SELECT id, title, team_a, team_b, team_a_id, team_b_id, team_a_short, team_b_short,
+                venue_id, competition_id, fixture_no, stage, hold_until,
+                status, current_cycle, last_seq, next_open_cycle, next_open_innings, next_open_over
          FROM matches ORDER BY created_at ASC`,
       );
 
       const matches = [];
       for (const row of matchRows.rows) {
-        const loaded = await simulator.loadCurrentState(row.id);
+        const sim = resolveSim(row.id);
+        const loaded = await sim.loadCurrentState(row.id);
         const inn = getActiveInnings(loaded.state);
         const striker = inn.batters.find((b) => b.name === inn.striker);
         const nonStriker = inn.batters.find((b) => b.name === inn.nonStriker);
         const bowler = inn.bowlers.find((b) => b.name === inn.currentBowler);
+        const teamA = getTeamById(row.team_a_id || 'MI');
+        const teamB = getTeamById(row.team_b_id || 'RCB');
+        const venue = getVenueById(row.venue_id || 'chinnaswamy');
+        const comp = row.competition_id ? COMPETITION_BY_ID.get(row.competition_id) : null;
 
         matches.push({
           id: row.id,
           title: row.title,
           teamA: row.team_a,
           teamB: row.team_b,
+          teamAId: teamA.id,
+          teamBId: teamB.id,
+          teamAShort: row.team_a_short ?? teamA.shortName,
+          teamBShort: row.team_b_short ?? teamB.shortName,
+          teamAColor: teamA.primaryColor,
+          teamBColor: teamB.primaryColor,
+          teamAChartColor: teamA.chartColor,
+          teamBChartColor: teamB.chartColor,
+          teamAFlag: teamA.flagCode ?? null,
+          teamBFlag: teamB.flagCode ?? null,
+          venueId: venue.id,
+          venue: venue.name,
+          competitionId: row.competition_id ?? 'ipl-2027',
+          competitionName: comp?.shortName ?? 'IPL 2027',
+          stage: row.stage ?? 'league',
+          fixtureNo: row.fixture_no ? Number(row.fixture_no) : null,
+          holdUntil: row.hold_until ?? null,
+          innings1Score: {
+            runs: loaded.state.innings1.runs,
+            wickets: loaded.state.innings1.wickets,
+            overs: loaded.state.innings1.overs,
+          },
+          innings2Score: {
+            runs: loaded.state.innings2.runs,
+            wickets: loaded.state.innings2.wickets,
+            overs: loaded.state.innings2.overs,
+          },
           status: loaded.state.status,
           cycle: loaded.cycle,
           lastSeq: loaded.lastSeq,
@@ -120,6 +171,77 @@ export function createMatchRouter(deps: {
     }
   });
 
+  // Competition endpoints (IPL 2027 + IND vs SL T20I series)
+  router.get('/competitions', async (_req, res, next) => {
+    try {
+      if (!orchestrator) {
+        res.status(200).json({ competitions: [] });
+        return;
+      }
+      const competitions = await orchestrator.getCompetitionsSummary();
+      res.status(200).json({ competitions });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/competitions/:id/fixtures', async (req, res, next) => {
+    try {
+      const compId = String(req.params.id ?? '');
+      if (!COMPETITION_BY_ID.has(compId)) {
+        throw new HttpError(404, 'COMPETITION_NOT_FOUND', 'Competition not found');
+      }
+      if (!orchestrator) {
+        res.status(200).json({ competitionId: compId, cycle: 1, live: [], upcoming: [], results: [] });
+        return;
+      }
+      const data = await orchestrator.getCompetitionFixtures(compId);
+      res.status(200).json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/competitions/:id/standings', async (req, res, next) => {
+    try {
+      const compId = String(req.params.id ?? '');
+      if (!COMPETITION_BY_ID.has(compId)) {
+        throw new HttpError(404, 'COMPETITION_NOT_FOUND', 'Competition not found');
+      }
+      if (!orchestrator) {
+        res.status(200).json({ standings: [], seriesSummary: null, winnerName: null });
+        return;
+      }
+      const data = await orchestrator.getCompetitionStandings(compId);
+      res.status(200).json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/competitions/:id/stats', async (req, res, next) => {
+    try {
+      const compId = String(req.params.id ?? '');
+      if (!COMPETITION_BY_ID.has(compId)) {
+        throw new HttpError(404, 'COMPETITION_NOT_FOUND', 'Competition not found');
+      }
+      if (!orchestrator) {
+        res.status(200).json({
+          competitionId: compId,
+          mostRuns: [],
+          mostWickets: [],
+          highestScores: [],
+          bestSpells: [],
+        });
+        return;
+      }
+      const data = await orchestrator.getCompetitionStats(compId);
+      res.status(200).json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // GET /api/matches/:id/balls?since=<seq>
   router.get('/matches/:id/balls', async (req, res, next) => {
     try {
@@ -137,7 +259,7 @@ export function createMatchRouter(deps: {
           ? Math.max(0, Math.floor(Number(sinceRaw)))
           : 0;
 
-      const balls = await simulator.getBallsSince(matchId, since);
+      const balls = await resolveSim(matchId).getBallsSince(matchId, since);
       res.status(200).json({ balls });
     } catch (err) {
       next(err);
@@ -148,14 +270,29 @@ export function createMatchRouter(deps: {
   router.get('/matches/:id/scorecard', async (req, res, next) => {
     try {
       const matchId = String(req.params.id ?? '');
-      const exists = await db.query<{ id: string }>('SELECT id FROM matches WHERE id = $1', [
-        matchId,
-      ]);
+      const exists = await db.query<{
+        id: string;
+        team_a_id: string | null;
+        team_b_id: string | null;
+        venue_id: string | null;
+        competition_id: string | null;
+        stage: string | null;
+        hold_until: string | null;
+      }>(
+        'SELECT id, team_a_id, team_b_id, venue_id, competition_id, stage, hold_until FROM matches WHERE id = $1',
+        [matchId],
+      );
       if (exists.rows.length === 0) {
         throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
       }
 
-      const loaded = await simulator.loadCurrentState(matchId);
+      const mRow = exists.rows[0];
+      const loaded = await resolveSim(matchId).loadCurrentState(matchId);
+      const teamA = getTeamById(mRow.team_a_id || 'MI');
+      const teamB = getTeamById(mRow.team_b_id || 'RCB');
+      const venue = getVenueById(mRow.venue_id || 'chinnaswamy');
+      const comp = mRow.competition_id ? COMPETITION_BY_ID.get(mRow.competition_id) : null;
+
       const summariesRes = await db.query<{
         innings: number;
         highlights_json: unknown;
@@ -177,6 +314,32 @@ export function createMatchRouter(deps: {
         target: loaded.state.target,
         winner: loaded.state.winner,
         resultText: loaded.state.resultText,
+        holdUntil: mRow.hold_until ?? null,
+        competitionId: mRow.competition_id ?? 'ipl-2027',
+        competitionName: comp?.shortName ?? 'IPL 2027',
+        stage: mRow.stage ?? 'league',
+        venueId: venue.id,
+        venue: venue.name,
+        teamA: {
+          id: teamA.id,
+          name: teamA.name,
+          shortName: teamA.shortName,
+          primaryColor: teamA.primaryColor,
+          chartColor: teamA.chartColor,
+          flagCode: teamA.flagCode ?? null,
+          captain: teamA.captain,
+          wicketkeeper: teamA.wicketkeeper,
+        },
+        teamB: {
+          id: teamB.id,
+          name: teamB.name,
+          shortName: teamB.shortName,
+          primaryColor: teamB.primaryColor,
+          chartColor: teamB.chartColor,
+          flagCode: teamB.flagCode ?? null,
+          captain: teamB.captain,
+          wicketkeeper: teamB.wicketkeeper,
+        },
         openPrediction: loaded.state.openPrediction,
         innings1: loaded.state.innings1,
         innings2: loaded.state.innings2,
@@ -189,6 +352,16 @@ export function createMatchRouter(deps: {
             overLabel: b.scoreOvers,
             teamA: b.winProbability!.teamA,
             teamB: b.winProbability!.teamB,
+          })),
+        shotHistory: loaded.balls
+          .filter((b) => b.details?.fieldArea && !b.extraType)
+          .map((b) => ({
+            innings: b.innings,
+            batter: b.batter,
+            runs: b.batterRuns,
+            isWicket: b.isWicket,
+            shot: b.details!.shot,
+            fieldArea: b.details!.fieldArea,
           })),
         summaries: summariesRes.rows.map((s) => ({
           innings: s.innings,
@@ -226,7 +399,7 @@ export function createMatchRouter(deps: {
           );
         }
 
-        const result = await simulator.step(parsed.data.balls);
+        const result = await resolveSim(matchId).step(parsed.data.balls);
         res.status(200).json({
           simulated: result.balls.length,
           lastSeq: result.balls[result.balls.length - 1]?.seq ?? 0,
@@ -289,13 +462,14 @@ export function createMatchRouter(deps: {
   router.get('/matches/:id/info', async (req, res, next) => {
     try {
       const matchId = String(req.params.id ?? '');
-      const exists = await db.query<{ id: string }>('SELECT id FROM matches WHERE id = $1', [
-        matchId,
-      ]);
+      const exists = await db.query<{ id: string; venue_id: string | null }>(
+        'SELECT id, venue_id FROM matches WHERE id = $1',
+        [matchId],
+      );
       if (exists.rows.length === 0) {
         throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
       }
-      const stats = loadSavedVenueStats();
+      const stats = loadSavedVenueStats(exists.rows[0].venue_id || 'chinnaswamy');
       res.status(200).json(stats);
     } catch (err) {
       next(err);
@@ -306,13 +480,14 @@ export function createMatchRouter(deps: {
   router.get('/matches/:id/weather', async (req, res, next) => {
     try {
       const matchId = String(req.params.id ?? '');
-      const exists = await db.query<{ id: string }>('SELECT id FROM matches WHERE id = $1', [
-        matchId,
-      ]);
+      const exists = await db.query<{ id: string; venue_id: string | null }>(
+        'SELECT id, venue_id FROM matches WHERE id = $1',
+        [matchId],
+      );
       if (exists.rows.length === 0) {
         throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
       }
-      const weather = await weatherService.getWeather();
+      const weather = await weatherService.getWeather(exists.rows[0].venue_id || 'chinnaswamy');
       res.status(200).json(weather);
     } catch (err) {
       next(err);
@@ -360,7 +535,7 @@ export function createMatchRouter(deps: {
         throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
       }
 
-      const loaded = await simulator.loadCurrentState(matchId);
+      const loaded = await resolveSim(matchId).loadCurrentState(matchId);
       const outcome = await answerMatchQuestion(parsed.data.question, loaded.state, llm.ask);
       res.status(200).json({ answer: outcome.answer, tool: outcome.tool });
     } catch (err) {
@@ -379,7 +554,7 @@ export function createMatchRouter(deps: {
       if (exists.rows.length === 0) {
         throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match not found');
       }
-      const balls = await simulator.getBallsSince(matchId, since);
+      const balls = await resolveSim(matchId).getBallsSince(matchId, since);
       const runs = balls.reduce((sum, b) => sum + b.runs, 0);
       const wickets = balls.filter((b) => b.wicket.isWicket).length;
       const fours = balls.filter((b) => b.runs === 4 && !b.extras.type).length;

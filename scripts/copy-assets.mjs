@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const copyDir = (src: string, dest: string, ext: string) => {
+const copyDir = (src, dest, ext) => {
   if (!fs.existsSync(src)) return;
   fs.mkdirSync(dest, { recursive: true });
   for (const file of fs.readdirSync(src)) {
