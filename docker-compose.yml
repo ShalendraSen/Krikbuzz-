@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: krikbuzz
+      POSTGRES_PASSWORD: krikbuzz
+      POSTGRES_DB: krikbuzz
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U krikbuzz -d krikbuzz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app1:
+    profiles: ["scale"]
+    build: .
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgres://krikbuzz:krikbuzz@postgres:5432/krikbuzz
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: local-scale-test-jwt-secret-change-in-prod-32chars
+      ADMIN_EMAIL: admin@krikbuzz.local
+      ADMIN_PASSWORD: LocalAdminPassword123!
+      DEMO_FAN_EMAIL: fan@krikbuzz.local
+      DEMO_FAN_PASSWORD: LocalFanPassword123!
+      SIM_INTERVAL_MS: 1000
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  app2:
+    profiles: ["scale"]
+    build: .
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      DATABASE_URL: postgres://krikbuzz:krikbuzz@postgres:5432/krikbuzz
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: local-scale-test-jwt-secret-change-in-prod-32chars
+      ADMIN_EMAIL: admin@krikbuzz.local
+      ADMIN_PASSWORD: LocalAdminPassword123!
+      DEMO_FAN_EMAIL: fan@krikbuzz.local
+      DEMO_FAN_PASSWORD: LocalFanPassword123!
+      SIM_INTERVAL_MS: 1000
+    ports:
+      - "3002:3002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
