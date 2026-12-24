@@ -8,6 +8,7 @@ import { CommentaryWorker } from './ai/commentaryWorker.js';
 import { WebPushService } from './push/service.js';
 import { WsHub } from './ws/hub.js';
 import { MatchSimulator } from './simulator/simulator.js';
+import { reconcilePendingPredictions } from './predictions/service.js';
 import { RedisCoordinator } from './scale/redisCoordinator.js';
 import { createApp } from './app.js';
 
@@ -60,6 +61,9 @@ async function main() {
     pushService,
   });
   simulatorRef = simulator;
+
+  // Score or void any prediction whose over already finished before restart
+  await reconcilePendingPredictions(db, wsHub, 'demo').catch(() => undefined);
 
   if (config.redisUrl) {
     redisCoordinator = new RedisCoordinator(

@@ -1,4 +1,6 @@
 import type { DbDatabase } from '../db/types.js';
+import { deriveScoreboard } from '../engine/matchEngine.js';
+import type { BallRecord } from '../engine/types.js';
 import { HttpError } from '../errors.js';
 import type { WsHub } from '../ws/hub.js';
 
@@ -329,4 +331,150 @@ export async function getUserPredictions(
     scored: r.scored_at !== null,
     createdAt: String(r.created_at),
   }));
+}
+
+/**
+ * Called on startup to score or void any prediction whose over already finished
+ * (protects against crashes during fire-and-forget post-ball scoring).
+ */
+export async function reconcilePendingPredictions(
+  db: DbDatabase,
+  wsHub: WsHub | null,
+  matchId?: string,
+): Promise<{ scored: number; voided: number }> {
+  const pendingRes = matchId
+    ? await db.query<{
+        match_id: string;
+        cycle: number;
+        innings: number;
+        over_no: number;
+      }>(
+        `SELECT DISTINCT match_id, cycle, innings, over_no
+         FROM predictions
+         WHERE scored_at IS NULL AND match_id = $1
+         ORDER BY match_id ASC, cycle ASC, innings ASC, over_no ASC`,
+        [matchId],
+      )
+    : await db.query<{
+        match_id: string;
+        cycle: number;
+        innings: number;
+        over_no: number;
+      }>(
+        `SELECT DISTINCT match_id, cycle, innings, over_no
+         FROM predictions
+         WHERE scored_at IS NULL
+         ORDER BY match_id ASC, cycle ASC, innings ASC, over_no ASC`,
+      );
+
+  if (pendingRes.rows.length === 0) return { scored: 0, voided: 0 };
+
+  let scored = 0;
+  let voided = 0;
+
+  // Group by (match_id, cycle) so we derive each cycle's scoreboard once
+  const groups = new Map<string, Array<{ innings: 1 | 2; over: number }>>();
+  for (const row of pendingRes.rows) {
+    const key = `${row.match_id}:${row.cycle}`;
+    const list = groups.get(key) ?? [];
+    list.push({ innings: row.innings as 1 | 2, over: Number(row.over_no) });
+    groups.set(key, list);
+  }
+
+  for (const [key, items] of groups.entries()) {
+    const [mId, cycleStr] = key.split(':');
+    const cycle = Number(cycleStr);
+
+    const matchRes = await db.query<{ current_cycle: number }>(
+      'SELECT current_cycle FROM matches WHERE id = $1',
+      [mId],
+    );
+    const currentCycle = Number(matchRes.rows[0]?.current_cycle ?? cycle);
+    const isPastCycle = cycle < currentCycle;
+
+    const ballRows = await db.query<{
+      seq: number;
+      match_id: string;
+      cycle: number;
+      innings: number;
+      over_no: number;
+      ball_in_over: number;
+      legal_ball_no: number;
+      batter: string;
+      non_striker: string;
+      bowler: string;
+      batter_runs: number;
+      extra_type: BallRecord['extraType'];
+      extra_runs: number;
+      total_runs: number;
+      is_legal: boolean;
+      is_wicket: boolean;
+      wicket_kind: BallRecord['wicketKind'];
+      dismissed_batter: string | null;
+      score_runs: number;
+      score_wickets: number;
+      score_overs: string;
+      template_commentary: string;
+    }>(
+      `SELECT seq, match_id, cycle, innings, over_no, ball_in_over, legal_ball_no,
+              batter, non_striker, bowler, batter_runs, extra_type, extra_runs,
+              total_runs, is_legal, is_wicket, wicket_kind, dismissed_batter,
+              score_runs, score_wickets, score_overs, template_commentary
+       FROM balls
+       WHERE match_id = $1 AND cycle = $2
+       ORDER BY seq ASC`,
+      [mId, cycle],
+    );
+
+    const balls: BallRecord[] = ballRows.rows.map((r) => ({
+      seq: Number(r.seq),
+      matchId: r.match_id,
+      cycle: Number(r.cycle),
+      innings: r.innings as 1 | 2,
+      over: Number(r.over_no),
+      ball: Number(r.ball_in_over),
+      legalBallNo: Number(r.legal_ball_no),
+      batter: r.batter,
+      nonStriker: r.non_striker,
+      bowler: r.bowler,
+      batterRuns: Number(r.batter_runs),
+      extraType: r.extra_type,
+      extraRuns: Number(r.extra_runs),
+      totalRuns: Number(r.total_runs),
+      isLegal: Boolean(r.is_legal),
+      isWicket: Boolean(r.is_wicket),
+      wicketKind: r.wicket_kind,
+      dismissedBatter: r.dismissed_batter,
+      scoreRuns: Number(r.score_runs),
+      scoreWickets: Number(r.score_wickets),
+      scoreOvers: r.score_overs,
+      commentary: r.template_commentary,
+    }));
+
+    const state = deriveScoreboard(mId, cycle, balls);
+
+    for (const item of items) {
+      const innState = item.innings === 1 ? state.innings1 : state.innings2;
+      const summary = innState.overSummaries.find((o) => o.over === item.over);
+      if (summary?.completed) {
+        scored += await scoreOverPredictions(db, wsHub, {
+          matchId: mId,
+          cycle,
+          innings: item.innings,
+          over: item.over,
+          actualRuns: summary.runs,
+        });
+      } else if (!summary && (innState.completed || isPastCycle)) {
+        const res = await db.query(
+          `UPDATE predictions
+           SET voided = TRUE, scored_at = NOW()
+           WHERE match_id = $1 AND cycle = $2 AND innings = $3 AND over_no = $4 AND scored_at IS NULL`,
+          [mId, cycle, item.innings, item.over],
+        );
+        voided += res.rowCount;
+      }
+    }
+  }
+
+  return { scored, voided };
 }
