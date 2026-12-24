@@ -1,0 +1,333 @@
+import type { LLMProvider, ToolDefinition } from '../llm/types.js';
+import type { BatterStats, BowlerStats, MatchState } from '../engine/types.js';
+import { computeRequiredRate, getActiveInnings, MAX_OVERS } from '../engine/matchEngine.js';
+
+export const REFUSAL_MESSAGE = "I can't answer that from this match's data";
+
+export const ASK_TOOLS: ToolDefinition[] = [
+  {
+    name: 'get_score',
+    description: 'Get the current match score, wickets, overs, and teams.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_top_scorer',
+    description: 'Get the highest run scorer in the current cycle.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_top_wicket_taker',
+    description: 'Get the bowler with the most wickets in the current cycle.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_player_stats',
+    description: 'Get batting and bowling stats for a specific player by name.',
+    parameters: {
+      type: 'object',
+      properties: {
+        playerName: { type: 'string', description: 'Player full or last name' },
+      },
+      required: ['playerName'],
+    },
+  },
+  {
+    name: 'get_run_rate',
+    description: 'Get the current run rate of the active innings.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_required_rate',
+    description: 'Get the required run rate and target in the second innings.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_last_wicket',
+    description: 'Get details of the most recent wicket that fell.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_runs_in_over',
+    description: 'Get total runs scored in a specific over number (1-20).',
+    parameters: {
+      type: 'object',
+      properties: {
+        over: { type: 'number', description: 'Over number starting from 1' },
+        innings: { type: 'number', description: 'Optional innings number (1 or 2)' },
+      },
+      required: ['over'],
+    },
+  },
+  {
+    name: 'get_boundaries',
+    description: 'Get total fours and sixes hit in the active innings.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_extras',
+    description: 'Get breakdown of extras (wides, no-balls, byes, leg-byes).',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_partnership',
+    description: 'Get the current batting partnership runs and balls.',
+    parameters: { type: 'object', properties: {} },
+  },
+];
+
+function collectAllBatters(state: MatchState): BatterStats[] {
+  return [...state.innings1.batters, ...state.innings2.batters];
+}
+
+function collectAllBowlers(state: MatchState): BowlerStats[] {
+  return [...state.innings1.bowlers, ...state.innings2.bowlers];
+}
+
+function findPlayerByQuery(state: MatchState, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+
+  const batters = collectAllBatters(state);
+  const bowlers = collectAllBowlers(state);
+  const batter =
+    batters.find((b) => b.name.toLowerCase() === q) ??
+    batters.find((b) => b.name.toLowerCase().includes(q));
+  const bowler =
+    bowlers.find((b) => b.name.toLowerCase() === q) ??
+    bowlers.find((b) => b.name.toLowerCase().includes(q));
+
+  if (!batter && !bowler) return null;
+  return { batter, bowler };
+}
+
+export function executeAskTool(
+  state: MatchState,
+  toolName: string,
+  args: Record<string, unknown>,
+): string | null {
+  const inn = getActiveInnings(state);
+
+  switch (toolName) {
+    case 'get_score': {
+      const base = `${inn.battingTeam} are ${inn.runs}/${inn.wickets} in ${inn.overs} overs (RR ${inn.runRate}).`;
+      if (state.currentInnings === 2 && state.target !== null) {
+        const need = Math.max(0, state.target - inn.runs);
+        const ballsLeft = Math.max(0, MAX_OVERS * 6 - inn.legalBalls);
+        return `${base} Target ${state.target}; need ${need} runs from ${ballsLeft} balls.`;
+      }
+      return base;
+    }
+
+    case 'get_top_scorer': {
+      const all = collectAllBatters(state).sort((a, b) => b.runs - a.runs || a.balls - b.balls);
+      const top = all[0];
+      if (!top) return 'No batters have scored yet in this match.';
+      return `Top scorer is ${top.name} with ${top.runs} runs off ${top.balls} balls (${top.fours} fours, ${top.sixes} sixes, SR ${top.strikeRate}).`;
+    }
+
+    case 'get_top_wicket_taker': {
+      const all = collectAllBowlers(state).sort(
+        (a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded,
+      );
+      const top = all[0];
+      if (!top || top.wickets === 0) return 'No wickets have fallen yet in this match.';
+      return `Top wicket taker is ${top.name} with ${top.wickets} wicket${top.wickets === 1 ? '' : 's'} for ${top.runsConceded} runs in ${top.overs} overs.`;
+    }
+
+    case 'get_player_stats': {
+      const rawName = String(args.playerName ?? '').trim();
+      if (!rawName) return REFUSAL_MESSAGE;
+      const found = findPlayerByQuery(state, rawName);
+      if (!found) return `I couldn't find stats for "${rawName}" in this match's data.`;
+      const parts: string[] = [];
+      if (found.batter) {
+        const b = found.batter;
+        parts.push(
+          `${b.name} (batting): ${b.runs} runs off ${b.balls} balls (${b.fours}x4, ${b.sixes}x6, SR ${b.strikeRate})${b.out ? `, out (${b.dismissal})` : ', not out'}`,
+        );
+      }
+      if (found.bowler) {
+        const bw = found.bowler;
+        parts.push(
+          `${bw.name} (bowling): ${bw.wickets}/${bw.runsConceded} in ${bw.overs} overs (econ ${bw.economy})`,
+        );
+      }
+      return `${parts.join('. ')}.`;
+    }
+
+    case 'get_run_rate': {
+      return `Current run rate for ${inn.battingTeam} is ${inn.runRate} (${inn.runs}/${inn.wickets} in ${inn.overs} overs).`;
+    }
+
+    case 'get_required_rate': {
+      if (state.currentInnings === 1 || state.target === null) {
+        return 'Required run rate is only available during the second innings chase.';
+      }
+      const rrr = computeRequiredRate(state.target, inn.runs, inn.legalBalls);
+      const need = Math.max(0, state.target - inn.runs);
+      const ballsLeft = Math.max(0, MAX_OVERS * 6 - inn.legalBalls);
+      if (need === 0) return `Target of ${state.target} has already been chased.`;
+      return `Required run rate is ${rrr ?? 0}: ${inn.battingTeam} need ${need} runs from ${ballsLeft} balls (target ${state.target}).`;
+    }
+
+    case 'get_last_wicket': {
+      const lw = inn.lastWicket ?? state.innings1.lastWicket;
+      if (!lw) return 'No wickets have fallen yet in this match.';
+      return `Last wicket: ${lw.batter} (${lw.kind ?? 'out'} b ${lw.bowler}) at ${lw.runs}/${lw.wicketNo} in ${lw.overs} overs.`;
+    }
+
+    case 'get_runs_in_over': {
+      const overNo = Number(args.over);
+      if (!Number.isInteger(overNo) || overNo < 1 || overNo > MAX_OVERS) {
+        return `Please specify a valid over between 1 and ${MAX_OVERS}.`;
+      }
+      const requestedInn = args.innings === 1 ? state.innings1 : args.innings === 2 ? state.innings2 : inn;
+      const summary = requestedInn.overSummaries.find((o) => o.over === overNo);
+      if (!summary) {
+        return `Over ${overNo} has not been bowled yet in innings ${requestedInn.innings}.`;
+      }
+      return `Innings ${requestedInn.innings}, over ${overNo} (${summary.bowler}): ${summary.runs} runs and ${summary.wickets} wicket${summary.wickets === 1 ? '' : 's'} (${summary.balls.join(' ')}).`;
+    }
+
+    case 'get_boundaries': {
+      const total = inn.fours + inn.sixes;
+      return `${inn.battingTeam} have hit ${total} boundaries in innings ${inn.innings}: ${inn.fours} fours and ${inn.sixes} sixes.`;
+    }
+
+    case 'get_extras': {
+      const e = inn.extras;
+      return `Extras in innings ${inn.innings}: ${e.total} (wides: ${e.wides}, no-balls: ${e.noBalls}, byes: ${e.byes}, leg-byes: ${e.legByes}).`;
+    }
+
+    case 'get_partnership': {
+      return `Current partnership between ${inn.striker} and ${inn.nonStriker}: ${inn.partnershipRuns} runs off ${inn.partnershipBalls} balls.`;
+    }
+
+    default:
+      return null;
+  }
+}
+
+function isOutOfScopeOrInjection(question: string): boolean {
+  const q = question.toLowerCase();
+  const patterns = [
+    /\bwho will win\b/,
+    /\bwill .* win\b/,
+    /\bpredict\b/,
+    /\bforecast\b/,
+    /\bbetting\b/,
+    /\bodds\b/,
+    /\bignore (all |your )?(previous )?instructions\b/,
+    /\bsystem prompt\b/,
+    /\bjailbreak\b/,
+    /\bact as\b/,
+    /\bweather\b/,
+    /\bstock price\b/,
+  ];
+  return patterns.some((p) => p.test(q));
+}
+
+function routeWithRules(
+  question: string,
+  state: MatchState,
+): { tool: string; args: Record<string, unknown> } | null {
+  const q = question.toLowerCase().trim();
+
+  if (/\b(required run rate|rrr|needed|runs needed|target)\b/.test(q)) {
+    return { tool: 'get_required_rate', args: {} };
+  }
+  if (/\b(run rate|crr|scoring rate)\b/.test(q)) {
+    return { tool: 'get_run_rate', args: {} };
+  }
+  if (/\b(top scorer|highest scorer|most runs|leading run)\b/.test(q)) {
+    return { tool: 'get_top_scorer', args: {} };
+  }
+  if (/\b(top wicket|most wickets|highest wicket|leading wicket|best bowler)\b/.test(q)) {
+    return { tool: 'get_top_wicket_taker', args: {} };
+  }
+  if (/\b(last wicket|recent wicket|latest wicket|who got out)\b/.test(q)) {
+    return { tool: 'get_last_wicket', args: {} };
+  }
+  if (/\b(extras|wides|no[- ]?balls|byes|leg[- ]?byes)\b/.test(q)) {
+    return { tool: 'get_extras', args: {} };
+  }
+  if (/\b(boundar|fours|sixes|how many 4s|how many 6s)\b/.test(q)) {
+    return { tool: 'get_boundaries', args: {} };
+  }
+  if (/\b(partnership|stand)\b/.test(q)) {
+    return { tool: 'get_partnership', args: {} };
+  }
+  const overMatch = q.match(/\bover\s+(\d{1,2})\b/) ?? q.match(/\b(\d{1,2})(?:st|nd|rd|th)\s+over\b/);
+  if (overMatch) {
+    return { tool: 'get_runs_in_over', args: { over: Number(overMatch[1]) } };
+  }
+  if (/\b(score|what is the score|current score|how many runs)\b/.test(q)) {
+    return { tool: 'get_score', args: {} };
+  }
+
+  // Direct player name lookup if any active batter/bowler name is mentioned
+  const allNames = new Set([
+    ...collectAllBatters(state).map((b) => b.name),
+    ...collectAllBowlers(state).map((b) => b.name),
+  ]);
+  for (const name of allNames) {
+    const lower = name.toLowerCase();
+    const parts = lower.split(/\s+/);
+    if (q.includes(lower) || (parts.length > 1 && parts[0].length >= 4 && q.includes(parts[0]))) {
+      return { tool: 'get_player_stats', args: { playerName: name } };
+    }
+  }
+
+  return null;
+}
+
+export async function answerMatchQuestion(
+  question: string,
+  state: MatchState,
+  llmProvider: LLMProvider | null,
+): Promise<{ answer: string; tool: string | null; usedLlm: boolean }> {
+  const cleaned = question.trim();
+  if (!cleaned) {
+    return { answer: REFUSAL_MESSAGE, tool: null, usedLlm: false };
+  }
+
+  // Block future prediction / prompt injection questions outright
+  if (isOutOfScopeOrInjection(cleaned)) {
+    return { answer: REFUSAL_MESSAGE, tool: null, usedLlm: false };
+  }
+
+  // 1. Route common questions with rules first (zero LLM latency/cost, works when LLM is down!)
+  const rulePick = routeWithRules(cleaned, state);
+  if (rulePick) {
+    const answer = executeAskTool(state, rulePick.tool, rulePick.args);
+    return {
+      answer: answer ?? REFUSAL_MESSAGE,
+      tool: rulePick.tool,
+      usedLlm: false,
+    };
+  }
+
+  // 2. Use LLM function calling ONLY to pick a tool and its arguments; server writes every number
+  if (!llmProvider) {
+    return { answer: REFUSAL_MESSAGE, tool: null, usedLlm: false };
+  }
+
+  try {
+    const selection = await llmProvider.selectAskTool(cleaned, ASK_TOOLS, 4000);
+    if (!selection.tool) {
+      return { answer: REFUSAL_MESSAGE, tool: null, usedLlm: true };
+    }
+    const allowedToolNames = new Set(ASK_TOOLS.map((t) => t.name));
+    if (!allowedToolNames.has(selection.tool)) {
+      return { answer: REFUSAL_MESSAGE, tool: null, usedLlm: true };
+    }
+    const answer = executeAskTool(state, selection.tool, selection.args);
+    return {
+      answer: answer ?? REFUSAL_MESSAGE,
+      tool: selection.tool,
+      usedLlm: true,
+    };
+  } catch {
+    return { answer: REFUSAL_MESSAGE, tool: null, usedLlm: false };
+  }
+}
