@@ -1,6 +1,9 @@
+import { getVenueById, type VenueDefinition } from '../data/venues.js';
+
 export interface WeatherReport {
   available: boolean;
   status: 'ok' | 'unavailable';
+  venueId?: string;
   venue: string;
   source: string;
   condition?: string;
@@ -10,8 +13,6 @@ export interface WeatherReport {
   fetchedAt?: string;
 }
 
-const CHINNASWAMY_LAT = 12.9788;
-const CHINNASWAMY_LON = 77.5996;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
 function wmoCodeToCondition(code: number): string {
@@ -27,7 +28,7 @@ function wmoCodeToCondition(code: number): string {
 }
 
 export class WeatherService {
-  private cache: { expiresAt: number; report: WeatherReport } | null = null;
+  private readonly cache = new Map<string, { expiresAt: number; report: WeatherReport }>();
   private readonly fetchImpl: typeof fetch;
   private readonly ttlMs: number;
 
@@ -36,13 +37,18 @@ export class WeatherService {
     this.ttlMs = ttlMs;
   }
 
-  public async getWeather(nowMs = Date.now()): Promise<WeatherReport> {
-    if (this.cache && nowMs < this.cache.expiresAt) {
-      return this.cache.report;
+  public async getWeather(
+    venueInput: string | VenueDefinition = 'chinnaswamy',
+    nowMs = Date.now(),
+  ): Promise<WeatherReport> {
+    const venue = typeof venueInput === 'string' ? getVenueById(venueInput) : venueInput;
+    const cached = this.cache.get(venue.id);
+    if (cached && nowMs < cached.expiresAt) {
+      return cached.report;
     }
 
     const url =
-      `https://api.open-meteo.com/v1/forecast?latitude=${CHINNASWAMY_LAT}&longitude=${CHINNASWAMY_LON}` +
+      `https://api.open-meteo.com/v1/forecast?latitude=${venue.lat}&longitude=${venue.lon}` +
       '&current=temperature_2m,relative_humidity_2m,weather_code' +
       '&hourly=precipitation_probability&forecast_hours=1&timezone=Asia%2FKolkata';
 
@@ -68,7 +74,8 @@ export class WeatherService {
       const report: WeatherReport = {
         available: true,
         status: 'ok',
-        venue: 'M. Chinnaswamy Stadium, Bengaluru',
+        venueId: venue.id,
+        venue: venue.name,
         source: 'Open-Meteo',
         condition: wmoCodeToCondition(Number(data.current.weather_code ?? 0)),
         temperatureC: Math.round(data.current.temperature_2m * 10) / 10,
@@ -76,17 +83,17 @@ export class WeatherService {
         rainChancePct: Math.round(Number(data.hourly?.precipitation_probability?.[0] ?? 0)),
         fetchedAt: new Date(nowMs).toISOString(),
       };
-      this.cache = { expiresAt: nowMs + this.ttlMs, report };
+      this.cache.set(venue.id, { expiresAt: nowMs + this.ttlMs, report });
       return report;
     } catch {
       const fallback: WeatherReport = {
         available: false,
         status: 'unavailable',
-        venue: 'M. Chinnaswamy Stadium, Bengaluru',
+        venueId: venue.id,
+        venue: venue.name,
         source: 'Open-Meteo',
       };
-      // Brief negative cache (60s) or leave empty so transient errors recover cleanly
-      this.cache = { expiresAt: nowMs + 60_000, report: fallback };
+      this.cache.set(venue.id, { expiresAt: nowMs + 60_000, report: fallback });
       return fallback;
     } finally {
       clearTimeout(timer);

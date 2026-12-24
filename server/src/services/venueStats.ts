@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lookupBowlerType } from '../data/bowlerTypes.js';
-import { MATCH_VENUE } from '../engine/teams.js';
+import { getVenueById, matchesVenueAliases, VENUES, type VenueDefinition } from '../data/venues.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +45,7 @@ export interface VenueMatchSummary {
 export interface VenueStatsReport {
   available: boolean;
   reason?: string;
+  venueId?: string;
   venue: string;
   source: string;
   matchCount: number;
@@ -63,13 +64,15 @@ export interface VenueStatsReport {
   generatedAt?: string;
 }
 
-/**
- * Matches all known Cricsheet spellings of M. Chinnaswamy Stadium.
- */
+export interface AllVenuesStatsFile {
+  generatedAt: string;
+  sources: string[];
+  venues: Record<string, VenueStatsReport>;
+}
+
 export function isChinnaswamyVenue(venue: string | undefined): boolean {
-  if (!venue) return false;
-  const normalized = venue.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  return normalized.includes('chinnaswamy');
+  const chinnaswamy = getVenueById('chinnaswamy');
+  return matchesVenueAliases(venue, chinnaswamy);
 }
 
 const BOWLER_CREDITED_WICKETS = new Set([
@@ -95,7 +98,7 @@ export function derivePitchDescription(stats: {
 
   const parts: string[] = [];
   if (stats.avgFirstInnings >= 190) {
-    parts.push('High-scoring batting deck with short boundaries.');
+    parts.push('High-scoring batting deck with good carry.');
   } else if (stats.avgFirstInnings >= 170) {
     parts.push('Balanced T20 surface with good value for shots.');
   } else {
@@ -125,13 +128,24 @@ export function derivePitchDescription(stats: {
   return parts.join(' ');
 }
 
-export function computeVenueStatsFromCricsheet(
+export function computeVenueStatsForDefinition(
   matches: CricsheetMatch[],
+  venueDef: VenueDefinition,
   maxMatches = 10,
 ): VenueStatsReport {
+  const sourceLabel =
+    venueDef.dataset === 't20i'
+      ? "Cricsheet Men's T20I JSON"
+      : 'Cricsheet IPL JSON';
+
   const completed = matches
-    .filter((m) => isChinnaswamyVenue(m.info.venue))
-    .filter((m) => m.info.outcome && m.info.outcome.result !== 'no result' && m.info.outcome.result !== 'abandoned')
+    .filter((m) => matchesVenueAliases(m.info.venue, venueDef))
+    .filter(
+      (m) =>
+        m.info.outcome &&
+        m.info.outcome.result !== 'no result' &&
+        m.info.outcome.result !== 'abandoned',
+    )
     .filter((m) => (m.innings?.length ?? 0) >= 2)
     .sort((a, b) => (b.info.dates[0] ?? '').localeCompare(a.info.dates[0] ?? ''))
     .slice(0, maxMatches);
@@ -139,9 +153,10 @@ export function computeVenueStatsFromCricsheet(
   if (completed.length === 0) {
     return {
       available: false,
-      reason: 'No completed M. Chinnaswamy Stadium matches found in dataset.',
-      venue: MATCH_VENUE,
-      source: 'Cricsheet IPL JSON',
+      reason: `No completed matches found for ${venueDef.name} in ${sourceLabel}.`,
+      venueId: venueDef.id,
+      venue: venueDef.name,
+      source: sourceLabel,
       matchCount: 0,
       avgFirstInnings: null,
       avgSecondInnings: null,
@@ -243,8 +258,9 @@ export function computeVenueStatsFromCricsheet(
 
   return {
     available: true,
-    venue: MATCH_VENUE,
-    source: 'Cricsheet IPL JSON (last 10 completed matches at venue)',
+    venueId: venueDef.id,
+    venue: venueDef.name,
+    source: `${sourceLabel} (last ${completed.length} completed matches)`,
     matchCount: completed.length,
     avgFirstInnings,
     avgSecondInnings,
@@ -269,25 +285,61 @@ export function computeVenueStatsFromCricsheet(
   };
 }
 
-export function loadSavedVenueStats(): VenueStatsReport {
-  const candidates = [
-    path.join(__dirname, '../data/venueStats.json'),
-    path.resolve(process.cwd(), 'server/src/data/venueStats.json'),
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) {
-      try {
-        return JSON.parse(fs.readFileSync(p, 'utf8')) as VenueStatsReport;
-      } catch {
-        break;
+export function computeVenueStatsFromCricsheet(
+  matches: CricsheetMatch[],
+  maxMatches = 10,
+): VenueStatsReport {
+  return computeVenueStatsForDefinition(matches, getVenueById('chinnaswamy'), maxMatches);
+}
+
+let cachedVenueFile: AllVenuesStatsFile | null | undefined = undefined;
+
+export function clearVenueStatsCache(): void {
+  cachedVenueFile = undefined;
+}
+
+export function loadSavedVenueStats(venueId = 'chinnaswamy'): VenueStatsReport {
+  const venueDef = getVenueById(venueId);
+
+  if (cachedVenueFile === undefined) {
+    const candidates = [
+      path.join(__dirname, '../data/venueStats.json'),
+      path.resolve(process.cwd(), 'server/src/data/venueStats.json'),
+      path.resolve(process.cwd(), 'server/dist/data/venueStats.json'),
+    ];
+    cachedVenueFile = null;
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+          if (parsed && parsed.venues && typeof parsed.venues === 'object') {
+            cachedVenueFile = parsed as AllVenuesStatsFile;
+          } else if (parsed && typeof parsed.matchCount === 'number') {
+            // Backwards compatible single-venue shape
+            cachedVenueFile = {
+              generatedAt: parsed.generatedAt ?? new Date().toISOString(),
+              sources: [parsed.source ?? 'Cricsheet IPL JSON'],
+              venues: { chinnaswamy: parsed as VenueStatsReport },
+            };
+          }
+          break;
+        } catch {
+          // continue
+        }
       }
     }
   }
+
+  if (cachedVenueFile?.venues[venueDef.id]) {
+    return cachedVenueFile.venues[venueDef.id];
+  }
+
   return {
     available: false,
-    reason: 'Cricsheet IPL data not yet loaded. Run scripts/fetch-cricsheet-venue.ts to populate venueStats.json.',
-    venue: MATCH_VENUE,
-    source: 'Cricsheet IPL JSON',
+    reason: `Cricsheet data not loaded for ${venueDef.name}. Run scripts/fetch-cricsheet-venue.ts.`,
+    venueId: venueDef.id,
+    venue: venueDef.name,
+    source: venueDef.dataset === 't20i' ? "Cricsheet Men's T20I JSON" : 'Cricsheet IPL JSON',
     matchCount: 0,
     avgFirstInnings: null,
     avgSecondInnings: null,
@@ -299,7 +351,9 @@ export function loadSavedVenueStats(): VenueStatsReport {
     spinWickets: 0,
     unknownWickets: 0,
     unknownBowlers: [],
-    pitchDescription: 'Pitch description unavailable until Cricsheet venue data is loaded.',
+    pitchDescription: 'Pitch description unavailable until historical venue data is loaded.',
     matches: [],
   };
 }
+
+export { VENUES };

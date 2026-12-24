@@ -12,6 +12,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/server/dist ./server/dist
 COPY --from=builder /app/server/src/db/migrations ./server/dist/db/migrations
+COPY --from=builder /app/server/src/data ./server/dist/data
 COPY --from=builder /app/web/dist ./web/dist
 EXPOSE 3000
 CMD ["npm", "start"]
