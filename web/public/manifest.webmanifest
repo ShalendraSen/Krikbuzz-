@@ -1,0 +1,17 @@
+{
+  "name": "Krikbuzz Live",
+  "short_name": "Krikbuzz",
+  "description": "Live T20 ball-by-ball commentary, over predictions, fan chat, and AI match Q&A.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08120e",
+  "theme_color": "#08120e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

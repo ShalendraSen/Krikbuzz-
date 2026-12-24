@@ -1,0 +1,198 @@
+export type UserRole = 'fan' | 'admin';
+
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface BatterStats {
+  name: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+  out: boolean;
+  dismissal: string | null;
+}
+
+export interface BowlerStats {
+  name: string;
+  legalBalls: number;
+  overs: string;
+  runsConceded: number;
+  wickets: number;
+  wides: number;
+  noBalls: number;
+  economy: number;
+  completedOvers: number;
+}
+
+export interface OverSummary {
+  over: number;
+  bowler: string;
+  runs: number;
+  wickets: number;
+  balls: string[];
+  legalBalls: number;
+  completed: boolean;
+}
+
+export interface FallOfWicket {
+  wicketNo: number;
+  batter: string;
+  runs: number;
+  overs: string;
+  bowler: string;
+  kind: string | null;
+}
+
+export interface InningsState {
+  innings: 1 | 2;
+  battingTeam: string;
+  bowlingTeam: string;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  overs: string;
+  runRate: number;
+  extras: { total: number; wides: number; noBalls: number; byes: number; legByes: number };
+  batters: BatterStats[];
+  bowlers: BowlerStats[];
+  fallOfWickets: FallOfWicket[];
+  overSummaries: OverSummary[];
+  striker: string;
+  nonStriker: string;
+  currentBowler: string;
+  partnershipRuns: number;
+  partnershipBalls: number;
+  fours: number;
+  sixes: number;
+}
+
+export interface MatchSummary {
+  id: string;
+  title: string;
+  teamA: string;
+  teamB: string;
+  status: 'live' | 'innings_break' | 'completed';
+  cycle: number;
+  lastSeq: number;
+  innings: 1 | 2;
+  battingTeam: string;
+  bowlingTeam: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  runRate: number;
+  target: number | null;
+  resultText: string | null;
+  batters: BatterStats[];
+  bowler: BowlerStats | null;
+  openPrediction: { innings: 1 | 2; over: number };
+}
+
+export interface ScorecardData {
+  matchId: string;
+  cycle: number;
+  lastSeq: number;
+  status: 'live' | 'innings_break' | 'completed';
+  currentInnings: 1 | 2;
+  target: number | null;
+  winner: string | null;
+  resultText: string | null;
+  openPrediction: { innings: 1 | 2; over: number };
+  innings1: InningsState;
+  innings2: InningsState;
+  summaries: Array<{
+    innings: number;
+    highlights: Array<{ key: string; label: string; value: string }>;
+    text: string;
+  }>;
+  updatedAt: string;
+}
+
+export interface BallMessage {
+  type: 'ball';
+  seq: number;
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  over: number;
+  ball: number;
+  batter: string;
+  bowler: string;
+  runs: number;
+  extras: { type: string | null; runs: number };
+  wicket: { isWicket: boolean; kind: string | null; batter: string | null };
+  score: {
+    runs: number;
+    wickets: number;
+    overs: string;
+    runRate: number;
+    target: number | null;
+    requiredRate: number | null;
+    battingTeam: string;
+    bowlingTeam: string;
+  };
+  commentary: string;
+}
+
+export interface ChatMessage {
+  type?: 'chat';
+  id: number;
+  matchId: string;
+  userId: number;
+  userName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: number;
+  name: string;
+  points: number;
+  correct: number;
+  total: number;
+}
+
+export interface MyPrediction {
+  id: number;
+  innings: 1 | 2;
+  over: number;
+  bucket: '0-5' | '6-10' | '11+';
+  actualRuns: number | null;
+  points: number | null;
+  isCorrect: boolean | null;
+  voided: boolean;
+  scored: boolean;
+}
+
+export interface SummaryMessage {
+  type: 'summary';
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  highlights: Array<{ key: string; label: string; value: string }>;
+  text: string;
+}
+
+export type WsEvent =
+  | BallMessage
+  | { type: 'commentary'; seq: number; matchId: string; text: string }
+  | (ChatMessage & { type: 'chat' })
+  | { type: 'leaderboard'; matchId: string; cycle: number; leaderboard: LeaderboardEntry[] }
+  | {
+      type: 'prediction_result';
+      matchId: string;
+      cycle: number;
+      innings: 1 | 2;
+      over: number;
+      actualRuns: number;
+      results: Array<{ userId: number; bucket: string; points: number; isCorrect: boolean }>;
+    }
+  | SummaryMessage
+  | { type: 'reaction'; matchId: string; emoji: string; count: number; ts: number };
