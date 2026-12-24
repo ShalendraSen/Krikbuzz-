@@ -15,3 +15,14 @@
 - Item 3 (`5790e6d`): chunked backpressure-aware WebSocket replay in `server/src/ws/hub.ts` drops only stalled clients; verified 3,000 missed balls + 5 concurrent live balls arrive in exact order with 0 duplicates.
 - Item 4 (`452bbf9`): `useMatchSocket` waits for snapshot load (`enabled: snapshotLoaded`), fetches only recent 40 balls, connects with `since=match.lastSeq`, ignores old replayed balls for refetch, and throttles match/scorecard refetches to at most once every 2s.
 - Final verification: `npm run typecheck && npm run build && npm test` — **11/11 test files, 41/41 tests passed**.
+
+## 2026-12-24 — Spec Alignment & Bug Fixes (Items 1–8)
+- Fix 1 (`9470b8b`): added `003_prediction_open_cycle.sql` (`next_open_cycle`), opened `2.1` during over 20 of innings 1, and opened next cycle `1.1` during over 20 of innings 2 and after early chases (tested across 3 full cycles).
+- Fix 2 (`f97b03a`): leaderboard keeps predictions per cycle but sums points across the entire match.
+- Fix 3 (`b01bcf8`): added `reconcilePendingPredictions` invoked on startup to score finished overs and void never-bowled overs.
+- Fix 4 (`c79a301`): chat moderation matches whole words only (joining single-letter runs like `f u c k`), allows 17 normal cricket phrases (incl. `"what a grand innings"`, `"that was a bit chancy"`), and blocks `"you idiot, go die"`.
+- Fix 5 (`8384995`): fixed Ask routing for player run queries, unknown players (case-insensitive, incl. Virat Kohli), boundaries, wickets fallen, and player with most sixes.
+- Fix 6 (`3f7397b`): commentary guardrail rejects any person name other than the ball's batter/bowler, number words, and cricket milestones (e.g. `"fifty"`, `"century"`, `"hat-trick"`).
+- Fix 7 (`9232178`): commentary and live feed display normal cricket notation (`5.3` when scoreboard is `5.3 ov`) while keeping `ball.over` starting at 1; fixed singular `"1 bye"` / `"1 leg bye"`.
+- Fix 8 (`6123938`): Vite plugin injects built `/assets/*.js` and `/assets/*.css` into `web/dist/sw.js` precache list; sticky header shows cached last score and `"Offline — last updated at"` offline.
+- Final verification: `npm run typecheck && npm run build && npm test` — **19/19 test files, 60/60 tests passed**.
