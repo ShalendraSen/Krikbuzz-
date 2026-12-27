@@ -73,4 +73,24 @@ describe('Split-origin Vercel / backend URL resolution and CORS', () => {
     expect(blocked.status).toBe(403);
     expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
   });
+
+  it('defaults CORS origins to localhost in development and empty strict allow-list in production', () => {
+    const prevCors = process.env.CORS_ORIGIN;
+    delete process.env.CORS_ORIGIN;
+    try {
+      const devCfg = loadConfig({ nodeEnv: 'development', usePglite: true });
+      expect(devCfg.corsOrigins).toContain('http://localhost:5173');
+      expect(devCfg.corsOrigins).toContain('http://localhost:3000');
+
+      const prodCfg = loadConfig({
+        nodeEnv: 'production',
+        databaseUrl: 'postgres://user:pass@db.example.com:5432/krikbuzz',
+        jwtSecret: 'ProductionTestSecretKey_1234567890abcdef!',
+        adminPassword: 'StrongProdAdminPassword#2026',
+      });
+      expect(prodCfg.corsOrigins).toEqual([]);
+    } finally {
+      if (prevCors !== undefined) process.env.CORS_ORIGIN = prevCors;
+    }
+  });
 });

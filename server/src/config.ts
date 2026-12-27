@@ -38,6 +38,13 @@ const FORBIDDEN_ADMIN_PASSWORDS = new Set([
   'LocalAdminPassword123!',
 ]);
 
+const DEV_CORS_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+];
+
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const nodeEnv = overrides.nodeEnv ?? process.env.NODE_ENV ?? 'development';
   const isProd = nodeEnv === 'production';
@@ -88,9 +95,13 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         Boolean(process.env.VAPID_PRIVATE_KEY)),
     corsOrigins:
       overrides.corsOrigins ??
-      (process.env.CORS_ORIGIN ?? '')
-        .split(',')
-        .map((s) => s.trim().replace(/\/+$/, ''))
-        .filter(Boolean),
+      ((process.env.CORS_ORIGIN ?? '').trim()
+        ? (process.env.CORS_ORIGIN ?? '')
+            .split(',')
+            .map((s) => s.trim().replace(/\/+$/, ''))
+            .filter(Boolean)
+        : isProd
+        ? []
+        : DEV_CORS_ORIGINS),
   };
 }
