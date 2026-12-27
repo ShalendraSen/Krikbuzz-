@@ -275,9 +275,20 @@ describe('Multi-match NRR, standings, playoffs, and stat ties', () => {
       expect(seriesInfo.venueId).toBe('rajkot');
       expect(seriesInfo.available).toBe(true);
 
-      // 5. Competition standings & stats endpoints return real populated data
+      // 5. Competition standings, fixtures & stats endpoints return real populated data
       const comps = await fetch(`${baseUrl}/api/competitions`).then((r) => r.json());
       expect(comps.competitions.length).toBe(2);
+
+      const allFixturesRes = await fetch(`${baseUrl}/api/fixtures`);
+      expect(allFixturesRes.status).toBe(200);
+      const allFixtures = await allFixturesRes.json();
+      expect(allFixtures.live.length).toBeGreaterThanOrEqual(3);
+      expect(allFixtures.upcoming.length).toBeGreaterThan(0);
+      expect(allFixtures.results.length).toBe(25);
+      expect(allFixtures.competitions.length).toBe(2);
+
+      const iplFixtures = await fetch(`${baseUrl}/api/competitions/ipl-2027/fixtures`).then((r) => r.json());
+      expect(iplFixtures.results.length).toBe(25);
 
       const iplStandings = await fetch(`${baseUrl}/api/competitions/ipl-2027/standings`).then((r) => r.json());
       expect(iplStandings.standings.length).toBe(10);

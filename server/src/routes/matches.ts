@@ -16,7 +16,7 @@ import {
 import { answerMatchQuestion } from '../ai/askTools.js';
 import { loadSavedVenueStats } from '../services/venueStats.js';
 import { WeatherService } from '../services/weather.js';
-import { COMPETITION_BY_ID, getTeamById } from '../data/competitions.js';
+import { COMPETITION_BY_ID, COMPETITIONS, getTeamById } from '../data/competitions.js';
 import { getVenueById } from '../data/venues.js';
 import { HttpError } from '../errors.js';
 
@@ -166,6 +166,37 @@ export function createMatchRouter(deps: {
       }
 
       res.status(200).json({ matches });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/fixtures -> combined fixtures across all competitions
+  router.get('/fixtures', async (_req, res, next) => {
+    try {
+      if (!orchestrator) {
+        res.status(200).json({ live: [], upcoming: [], results: [], competitions: [] });
+        return;
+      }
+      const perComp = await Promise.all(
+        COMPETITIONS.map(async (c) => {
+          const data = await orchestrator.getCompetitionFixtures(c.id);
+          return {
+            competitionId: c.id,
+            competitionName: c.shortName,
+            cycle: data.cycle,
+            live: data.live.map((f) => ({ ...f, competitionId: c.id, competitionName: c.shortName })),
+            upcoming: data.upcoming.map((f) => ({ ...f, competitionId: c.id, competitionName: c.shortName })),
+            results: data.results.map((f) => ({ ...f, competitionId: c.id, competitionName: c.shortName })),
+          };
+        }),
+      );
+      res.status(200).json({
+        live: perComp.flatMap((c) => c.live),
+        upcoming: perComp.flatMap((c) => c.upcoming),
+        results: perComp.flatMap((c) => c.results),
+        competitions: perComp,
+      });
     } catch (err) {
       next(err);
     }

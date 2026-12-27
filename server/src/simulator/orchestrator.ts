@@ -303,6 +303,12 @@ export class MatchOrchestrator {
   private async ensureSlotsAssigned(): Promise<void> {
     const iplComp = await this.getCompetitionRow('ipl-2027');
     const seriesComp = await this.getCompetitionRow('ind-sl-2026');
+    const iplFinished = await this.getFinishedResults('ipl-2027', Number(iplComp.current_cycle));
+    const seriesFinished = await this.getFinishedResults('ind-sl-2026', Number(seriesComp.current_cycle));
+    const finishedFixtureKeys = new Set<string>([
+      ...iplFinished.map((r) => `ipl-2027:${Number(r.fixture_no)}`),
+      ...seriesFinished.map((r) => `ind-sl-2026:${Number(r.fixture_no)}`),
+    ]);
 
     const slotRowsRes = await this.db.query<MatchSlotRow>(
       `SELECT id, competition_id, team_a_id, team_b_id, venue_id, fixture_no, stage, status, current_cycle, last_seq, hold_until
@@ -311,29 +317,37 @@ export class MatchOrchestrator {
     );
     const byId = new Map(slotRowsRes.rows.map((r) => [r.id, r]));
 
-    // If demo already exists from older schema with NULL fixture_no, assign it cleanly
+    const isSlotActiveAndPending = (row: MatchSlotRow | undefined): boolean => {
+      if (!row || !row.fixture_no || !row.team_a_id || !row.team_b_id || !row.competition_id) {
+        return false;
+      }
+      return !finishedFixtureKeys.has(`${row.competition_id}:${Number(row.fixture_no)}`);
+    };
+
     const activeTeams = new Set<string>();
     const activeFixtureKeys = new Set<string>();
 
     for (const id of LIVE_SLOT_IDS) {
       const row = byId.get(id);
-      if (row?.fixture_no && row.team_a_id && row.team_b_id && row.competition_id) {
-        if (
-          !activeTeams.has(row.team_a_id) &&
-          !activeTeams.has(row.team_b_id)
-        ) {
+      if (isSlotActiveAndPending(row) && row?.team_a_id && row.team_b_id && row.competition_id) {
+        if (!activeTeams.has(row.team_a_id) && !activeTeams.has(row.team_b_id)) {
           activeTeams.add(row.team_a_id);
           activeTeams.add(row.team_b_id);
-          activeFixtureKeys.add(`${row.competition_id}:${row.fixture_no}`);
+          activeFixtureKeys.add(`${row.competition_id}:${Number(row.fixture_no)}`);
         }
       }
     }
 
     const demoRow = byId.get('demo');
-    if (!demoRow || !demoRow.fixture_no || !demoRow.competition_id) {
+    let demoTeams: [string, string] | null =
+      isSlotActiveAndPending(demoRow) && demoRow?.team_a_id && demoRow.team_b_id
+        ? [demoRow.team_a_id, demoRow.team_b_id]
+        : null;
+    if (!demoTeams) {
       const next = await this.pickNextFixture('ipl-2027', iplComp.current_cycle, activeTeams, activeFixtureKeys);
       if (next) {
         await this.assignFixtureToSlot('demo', next, iplComp.current_cycle, demoRow);
+        demoTeams = [next.teamAId, next.teamBId];
         activeTeams.add(next.teamAId);
         activeTeams.add(next.teamBId);
         activeFixtureKeys.add(`${next.competitionId}:${next.fixtureNo}`);
@@ -341,13 +355,10 @@ export class MatchOrchestrator {
     }
 
     const ipl2Row = byId.get('ipl-2');
-    if (
-      !ipl2Row ||
-      !ipl2Row.fixture_no ||
-      !ipl2Row.competition_id ||
-      (ipl2Row.team_a_id && demoRow?.team_a_id && (ipl2Row.team_a_id === demoRow.team_a_id || ipl2Row.team_a_id === demoRow.team_b_id)) ||
-      (ipl2Row.team_b_id && demoRow?.team_a_id && (ipl2Row.team_b_id === demoRow.team_a_id || ipl2Row.team_b_id === demoRow.team_b_id))
-    ) {
+    const ipl2OverlapsDemo =
+      Boolean(demoTeams && ipl2Row?.team_a_id && ipl2Row.team_b_id) &&
+      (demoTeams!.includes(ipl2Row!.team_a_id!) || demoTeams!.includes(ipl2Row!.team_b_id!));
+    if (!isSlotActiveAndPending(ipl2Row) || ipl2OverlapsDemo) {
       const next = await this.pickNextFixture('ipl-2027', iplComp.current_cycle, activeTeams, activeFixtureKeys);
       if (next) {
         await this.assignFixtureToSlot('ipl-2', next, iplComp.current_cycle, ipl2Row);
@@ -358,7 +369,7 @@ export class MatchOrchestrator {
     }
 
     const seriesRow = byId.get('series-1');
-    if (!seriesRow || !seriesRow.fixture_no || !seriesRow.competition_id) {
+    if (!isSlotActiveAndPending(seriesRow)) {
       const next = await this.pickNextFixture('ind-sl-2026', seriesComp.current_cycle, activeTeams, activeFixtureKeys);
       if (next) {
         await this.assignFixtureToSlot('series-1', next, seriesComp.current_cycle, seriesRow);
