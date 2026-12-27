@@ -22,6 +22,7 @@ export interface AppConfig {
   vapidPrivateKey: string | undefined;
   vapidSubject: string;
   webPushEnabled: boolean;
+  corsOrigins: string[];
 }
 
 const DEV_JWT_SECRET = 'dev-only-jwt-secret-change-in-production-32chars';
@@ -85,5 +86,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       (process.env.WEB_PUSH_ENABLED === 'true' &&
         Boolean(process.env.VAPID_PUBLIC_KEY) &&
         Boolean(process.env.VAPID_PRIVATE_KEY)),
+    corsOrigins:
+      overrides.corsOrigins ??
+      (process.env.CORS_ORIGIN ?? '')
+        .split(',')
+        .map((s) => s.trim().replace(/\/+$/, ''))
+        .filter(Boolean),
   };
 }

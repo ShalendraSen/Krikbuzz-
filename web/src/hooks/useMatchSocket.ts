@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { resolveApiUrl, resolveWsUrl } from '../api';
 import type { BallMessage, WsEvent } from '../types';
 
 export type SocketStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
@@ -80,7 +81,9 @@ export function useMatchSocket({
       if (gapFetching) return;
       gapFetching = true;
       try {
-        const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${fromSeq}`);
+        const res = await fetch(
+          resolveApiUrl(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${fromSeq}`),
+        );
         if (!res.ok) return;
         const data = (await res.json()) as { balls?: BallMessage[] };
         for (const b of data.balls ?? []) {
@@ -101,8 +104,9 @@ export function useMatchSocket({
       }
 
       setStatus(attempt === 0 ? 'connecting' : 'reconnecting');
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws?matchId=${encodeURIComponent(matchId)}&since=${lastSeqRef.current}`;
+      const url = resolveWsUrl(
+        `/ws?matchId=${encodeURIComponent(matchId)}&since=${lastSeqRef.current}`,
+      );
 
       ws = new WebSocket(url);
 

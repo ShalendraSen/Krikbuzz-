@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm run build:web",
+  "outputDirectory": "web/dist",
+  "rewrites": [
+    {
+      "source": "/((?!api(?:/|$)|ws(?:/|$)).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

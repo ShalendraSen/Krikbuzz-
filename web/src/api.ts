@@ -1,3 +1,38 @@
+const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+
+export const API_BASE_URL = (metaEnv.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+export const WS_BASE_URL = (metaEnv.VITE_WS_BASE_URL ?? '').trim().replace(/\/+$/, '');
+
+export function resolveApiUrl(path: string, base = API_BASE_URL): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const cleanBase = base.trim().replace(/\/+$/, '');
+  return cleanBase ? `${cleanBase}${normalizedPath}` : normalizedPath;
+}
+
+export function resolveWsUrl(
+  path: string,
+  opts?: {
+    apiBase?: string;
+    wsBase?: string;
+    location?: { protocol: string; host: string };
+  },
+): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const explicitWs = (opts?.wsBase ?? WS_BASE_URL).trim().replace(/\/+$/, '');
+  if (explicitWs) return `${explicitWs}${normalizedPath}`;
+
+  const apiBase = (opts?.apiBase ?? API_BASE_URL).trim().replace(/\/+$/, '');
+  if (apiBase) {
+    const wsOrigin = apiBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+    return `${wsOrigin}${normalizedPath}`;
+  }
+
+  const loc = opts?.location ?? window.location;
+  const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${loc.host}${normalizedPath}`;
+}
+
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code: string;
@@ -15,6 +50,9 @@ export function friendlyErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 401) return 'Please sign in to continue.';
     if (err.status === 403) return 'Admin access is required for this action.';
+    if (err.status === 404 && err.code === 'REQUEST_FAILED') {
+      return 'Backend API not found (404). Deploy the Node/WebSocket server (e.g. Render/Railway) and set VITE_API_BASE_URL on Vercel, or host the full app on one origin.';
+    }
     if (err.status === 409) return err.message || 'This over is locked or already predicted.';
     if (err.status === 422) return err.message || 'Message blocked by chat moderation.';
     if (err.status === 429) {
@@ -39,7 +77,7 @@ export async function apiRequest<T>(
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
 
-  const res = await fetch(path, {
+  const res = await fetch(resolveApiUrl(path), {
     method: options.method ?? 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,

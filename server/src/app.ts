@@ -43,6 +43,26 @@ export function createApp(deps?: AppDeps): Express {
   );
   app.use(express.json({ limit: '64kb' }));
 
+  // Optional CORS allow-list when frontend is hosted separately (e.g. Vercel -> Render)
+  const allowedOrigins = new Set(deps?.config.corsOrigins ?? []);
+  if (allowedOrigins.size > 0) {
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin.replace(/\/+$/, '') : '';
+      if (origin && allowedOrigins.has(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.setHeader('Access-Control-Max-Age', '86400');
+      }
+      if (req.method === 'OPTIONS') {
+        res.status(origin && allowedOrigins.has(origin) ? 204 : 403).end();
+        return;
+      }
+      next();
+    });
+  }
+
   // Phase 1 invariant: GET /api/health returns exactly {"status":"ok"} without touching DB
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok' });
