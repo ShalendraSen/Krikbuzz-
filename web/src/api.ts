@@ -1,12 +1,21 @@
 const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
 
-export const API_BASE_URL = (metaEnv.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
-export const WS_BASE_URL = (metaEnv.VITE_WS_BASE_URL ?? '').trim().replace(/\/+$/, '');
+export const API_BASE_URL = (metaEnv.VITE_API_BASE_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '');
+export const WS_BASE_URL = (metaEnv.VITE_WS_BASE_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/ws$/i, '');
 
 export function resolveApiUrl(path: string, base = API_BASE_URL): string {
   if (/^https?:\/\//i.test(path)) return path;
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const cleanBase = base.trim().replace(/\/+$/, '');
+  const cleanBase = base
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
   return cleanBase ? `${cleanBase}${normalizedPath}` : normalizedPath;
 }
 
@@ -19,10 +28,16 @@ export function resolveWsUrl(
   },
 ): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const explicitWs = (opts?.wsBase ?? WS_BASE_URL).trim().replace(/\/+$/, '');
+  const explicitWs = (opts?.wsBase ?? WS_BASE_URL)
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/ws$/i, '');
   if (explicitWs) return `${explicitWs}${normalizedPath}`;
 
-  const apiBase = (opts?.apiBase ?? API_BASE_URL).trim().replace(/\/+$/, '');
+  const apiBase = (opts?.apiBase ?? API_BASE_URL)
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
   if (apiBase) {
     const wsOrigin = apiBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
     return `${wsOrigin}${normalizedPath}`;

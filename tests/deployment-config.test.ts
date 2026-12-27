@@ -16,13 +16,16 @@ describe('Split-origin Vercel / backend URL resolution and CORS', () => {
     ).toBe('wss://krickbuzz-jet.vercel.app/ws?matchId=demo&since=0');
   });
 
-  it('derives API and WSS URLs cleanly from VITE_API_BASE_URL (stripping trailing slashes)', () => {
+  it('derives API and WSS URLs cleanly from VITE_API_BASE_URL (stripping trailing slashes and /api)', () => {
     expect(resolveApiUrl('/api/matches', 'https://krikbuzz-api.onrender.com/')).toBe(
+      'https://krikbuzz-api.onrender.com/api/matches',
+    );
+    expect(resolveApiUrl('/api/matches', 'https://krikbuzz-api.onrender.com/api/')).toBe(
       'https://krikbuzz-api.onrender.com/api/matches',
     );
     expect(
       resolveWsUrl('/ws?matchId=demo&since=42', {
-        apiBase: 'https://krikbuzz-api.onrender.com/',
+        apiBase: 'https://krikbuzz-api.onrender.com/api',
         wsBase: '',
       }),
     ).toBe('wss://krikbuzz-api.onrender.com/ws?matchId=demo&since=42');
