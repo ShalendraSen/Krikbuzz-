@@ -31,27 +31,28 @@ export function PredictTab({
     : undefined;
 
   return (
-    <div id="panel-predict" role="tabpanel" aria-labelledby="tab-predict" className="space-y-4">
-      <section className="rounded-2xl bg-[#F5F7FB] p-4 text-[#081426] shadow-sm">
-        <div className="flex items-center justify-between gap-2">
+    <div id="panel-predict" role="tabpanel" aria-labelledby="tab-predict" className="space-y-5">
+      {/* Prediction Input Panel */}
+      <section className="rounded-md border border-[#304052] bg-[#19283A] p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#304052] pb-3">
           <div>
-            <h2 className="text-sm font-extrabold">Predict Next Over Runs</h2>
-            <p className="text-xs text-slate-600">
+            <h2 className="text-sm font-semibold text-[#F3F0E8]">Predict Next Over Runs</h2>
+            <p className="mt-0.5 text-xs text-[#A5B0BD]">
               10 pts exact · 3 pts adjacent bucket · 0 pts otherwise
             </p>
           </div>
           {streak > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
-              <Flame className="h-3.5 w-3.5 text-amber-600" /> {streak} streak
+            <span className="inline-flex items-center gap-1 rounded border border-[#E5B95C]/40 bg-[#101C2C] px-2.5 py-1 text-xs font-semibold text-[#E5B95C] tabular-nums">
+              <Flame className="h-3.5 w-3.5" /> {streak} streak
             </span>
           )}
         </div>
 
         {openPred ? (
-          <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
-            <p className="text-xs font-medium text-slate-700">
-              Open for prediction:{' '}
-              <strong className="text-[#1264F5]">
+          <div className="mt-4 space-y-3">
+            <p className="text-xs text-[#A5B0BD] tabular-nums">
+              Open window:{' '}
+              <strong className="text-[#E5B95C]">
                 Innings {openPred.innings}, Over {openPred.over}
               </strong>
             </p>
@@ -60,24 +61,24 @@ export function PredictTab({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="mt-3 w-full rounded-xl bg-[#1264F5] py-2.5 text-sm font-semibold text-white hover:bg-[#0E52CC]"
+                className="w-full rounded bg-[#267653] py-2.5 text-sm font-semibold text-[#F3F0E8] hover:bg-[#2E8860]"
               >
                 Sign in to place prediction
               </button>
             ) : openPredMine ? (
-              <p className="mt-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-[#081426]">
-                Locked in: <strong className="font-mono">{openPredMine.bucket}</strong> runs for
-                over {openPredMine.over}.
+              <p className="rounded border border-[#267653]/60 bg-[#101C2C] px-3.5 py-2.5 text-xs text-[#91B7A0] tabular-nums">
+                Locked in: <strong className="text-[#F3F0E8]">{openPredMine.bucket}</strong> runs
+                for over {openPredMine.over}.
               </p>
             ) : (
-              <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2.5">
                 {BUCKETS.map((b) => (
                   <button
                     key={b}
                     type="button"
                     disabled={predictBusy}
                     onClick={() => onSubmit(b)}
-                    className="rounded-xl border border-slate-300 bg-[#F5F7FB] py-3 font-mono text-sm font-bold text-[#081426] hover:border-[#1264F5] hover:bg-[#1264F5] hover:text-white disabled:opacity-60"
+                    className="rounded border border-[#304052] bg-[#101C2C] py-3.5 text-sm font-bold tabular-nums text-[#F3F0E8] transition-colors hover:border-[#267653] hover:bg-[#267653] disabled:opacity-60"
                   >
                     {b}
                   </button>
@@ -88,10 +89,10 @@ export function PredictTab({
             {predictMsg && (
               <p
                 role="status"
-                className={`mt-2 rounded-lg px-3 py-2 text-xs font-medium ${
+                className={`rounded border px-3 py-2 text-xs ${
                   predictMsg.kind === 'ok'
-                    ? 'bg-blue-50 text-[#081426]'
-                    : 'bg-rose-50 text-rose-800'
+                    ? 'border-[#267653]/50 bg-[#101C2C] text-[#91B7A0]'
+                    : 'border-[#D66B6B]/50 bg-[#D66B6B]/10 text-[#D66B6B]'
                 }`}
               >
                 {predictMsg.text}
@@ -99,26 +100,27 @@ export function PredictTab({
             )}
           </div>
         ) : (
-          <p className="mt-2 text-sm text-slate-600">No open prediction right now.</p>
+          <p className="mt-3 text-sm text-[#A5B0BD]">No open prediction window right now.</p>
         )}
       </section>
 
+      {/* Personal History */}
       {user && (
-        <section className="overflow-hidden rounded-2xl bg-[#F5F7FB] text-[#081426] shadow-sm">
-          <h3 className="border-b border-slate-200 bg-[#E9EEF6] px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+        <section className="overflow-hidden rounded-md border border-[#304052] bg-[#19283A]">
+          <h3 className="border-b border-[#304052] bg-[#223247]/70 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#F3F0E8]">
             My Predictions
           </h3>
           {myPredictions.length === 0 ? (
-            <p className="p-4 text-xs text-slate-600">No predictions placed yet.</p>
+            <p className="p-4 text-xs text-[#A5B0BD]">No predictions placed yet in this match.</p>
           ) : (
-            <ul className="divide-y divide-slate-200 text-xs">
+            <ul className="divide-y divide-[#304052] text-xs tabular-nums">
               {myPredictions.slice(0, 8).map((p) => (
                 <li key={p.id} className="flex items-center justify-between px-4 py-2.5">
-                  <span>
+                  <span className="text-[#F3F0E8]">
                     Inn {p.innings} Over {p.over} ·{' '}
-                    <strong className="font-mono">{p.bucket}</strong>
+                    <strong className="text-[#91B7A0]">{p.bucket}</strong>
                   </span>
-                  <span className="font-mono font-semibold text-slate-700">
+                  <span className={p.voided ? 'text-[#A5B0BD]' : p.isCorrect ? 'font-semibold text-[#91B7A0]' : 'text-[#A5B0BD]'}>
                     {p.voided
                       ? 'Void'
                       : p.scored
@@ -132,26 +134,36 @@ export function PredictTab({
         </section>
       )}
 
-      <section className="overflow-hidden rounded-2xl bg-[#F5F7FB] text-[#081426] shadow-sm">
-        <h3 className="border-b border-slate-200 bg-[#E9EEF6] px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
-          Leaderboard
+      {/* Match Leaderboard */}
+      <section className="overflow-hidden rounded-md border border-[#304052] bg-[#19283A]">
+        <h3 className="border-b border-[#304052] bg-[#223247]/70 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#F3F0E8]">
+          Match Leaderboard
         </h3>
         {leaderboard.length === 0 ? (
-          <p className="p-4 text-xs text-slate-600">
-            No scored predictions yet. Points appear once an over completes.
+          <p className="p-4 text-xs text-[#A5B0BD]">
+            No scored predictions yet. Standings update as overs complete.
           </p>
         ) : (
-          <ol className="divide-y divide-slate-200 text-xs">
+          <ol className="divide-y divide-[#304052] text-xs tabular-nums">
             {leaderboard.map((entry) => (
-              <li key={entry.userId} className="flex items-center justify-between px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 font-mono font-extrabold text-[#1264F5]">
+              <li
+                key={entry.userId}
+                className={`flex items-center justify-between px-4 py-2.5 ${
+                  entry.rank === 1 ? 'border-l-2 border-l-[#E5B95C] bg-[#223247]/35' : ''
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`w-6 font-semibold ${
+                      entry.rank === 1 ? 'text-[#E5B95C]' : 'text-[#A5B0BD]'
+                    }`}
+                  >
                     #{entry.rank}
                   </span>
-                  <span className="font-bold text-[#081426]">{entry.name}</span>
+                  <span className="font-medium text-[#F3F0E8]">{entry.name}</span>
                 </div>
-                <div className="font-mono text-slate-700">
-                  <strong className="text-[#081426]">{entry.points}</strong> pts ({entry.correct}/
+                <div className="text-[#A5B0BD]">
+                  <strong className="text-[#F3F0E8]">{entry.points}</strong> pts ({entry.correct}/
                   {entry.total})
                 </div>
               </li>

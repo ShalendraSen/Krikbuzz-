@@ -5,28 +5,23 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        navy: {
-          950: '#081426',
-          900: '#0D1E38',
-          850: '#122748',
-          800: '#19325A',
-          700: '#244270',
-        },
-        brand: {
-          DEFAULT: '#1264F5',
-          hover: '#0E52CC',
-        },
-        live: {
-          DEFAULT: '#19C37D',
-        },
-        surface: {
-          DEFAULT: '#F5F7FB',
-          alt: '#E9EEF6',
+        editorial: {
+          bg: 'var(--color-bg)',
+          surface: 'var(--color-surface)',
+          elevated: 'var(--color-elevated)',
+          text: 'var(--color-text)',
+          muted: 'var(--color-text-muted)',
+          green: 'var(--color-green)',
+          'green-soft': 'var(--color-green-soft)',
+          live: 'var(--color-live)',
+          border: 'var(--color-border)',
+          danger: 'var(--color-danger)',
+          blue: 'var(--color-blue)',
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        mono: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
       },
     },
   },

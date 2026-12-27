@@ -18,6 +18,7 @@ import { AdminBar } from './components/AdminBar';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { AskTab } from './components/AskTab';
 import { AuthModal } from './components/AuthModal';
+import { BrandMark } from './components/BrandMark';
 import { ChatTab } from './components/ChatTab';
 import { HomeView } from './components/HomeView';
 import { LiveTab } from './components/LiveTab';
@@ -705,8 +706,8 @@ export default function App() {
 
     const teamAShort = srcMatch?.teamAShort ?? srcSc?.teamA?.shortName ?? 'Team A';
     const teamBShort = srcMatch?.teamBShort ?? srcSc?.teamB?.shortName ?? 'Team B';
-    const teamAColor = srcMatch?.teamAChartColor ?? srcSc?.teamA?.chartColor ?? '#1264F5';
-    const teamBColor = srcMatch?.teamBChartColor ?? srcSc?.teamB?.chartColor ?? '#EF4444';
+    const teamAColor = srcMatch?.teamAChartColor ?? srcSc?.teamA?.chartColor ?? '#267653';
+    const teamBColor = srcMatch?.teamBChartColor ?? srcSc?.teamB?.chartColor ?? '#739BCB';
     const teamAFlag = srcMatch?.teamAFlag ?? srcSc?.teamA?.flagCode ?? null;
     const teamBFlag = srcMatch?.teamBFlag ?? srcSc?.teamB?.flagCode ?? null;
     const venue = srcMatch?.venue ?? srcSc?.venue ?? 'Cricket Stadium';
@@ -764,7 +765,7 @@ export default function App() {
   }, [match, scorecard, scorecardOfflineAt]);
 
   return (
-    <div className="min-h-screen bg-[#081426] text-white">
+    <div className="min-h-screen bg-[#101C2C] text-[#F3F0E8]">
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
@@ -789,36 +790,64 @@ export default function App() {
           onBackHome={() => setView('home')}
         />
       ) : (
-        <header className="sticky top-0 z-30 border-b border-[#244270] bg-[#081426]/95 backdrop-blur">
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#1264F5] text-xs font-extrabold text-white">
-                KB
-              </span>
-              <div>
-                <h1 className="text-base font-extrabold leading-tight tracking-tight text-white">
-                  Krikbuzz Live
-                </h1>
-                <p className="text-[10px] font-medium uppercase tracking-wider text-slate-300">
-                  IPL 2027 &amp; IND vs SL · Simulated
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
+        <header className="sticky top-0 z-30 border-b border-[#304052] bg-[#101C2C]">
+          <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
+            <button
+              type="button"
+              onClick={() => {
+                setView('home');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="rounded focus-visible:outline-offset-4"
+              aria-label="Krikbuzz home"
+            >
+              <BrandMark subtitle="Cricket Centre · Simulated" />
+            </button>
+
+            <div className="flex items-center gap-4">
+              {/* Desktop Editorial Top Navigation */}
+              <nav aria-label="Primary navigation desktop" className="hidden items-center gap-1 sm:flex">
+                {[
+                  { id: 'home' as const, label: 'Matches' },
+                  { id: 'series' as const, label: 'Series' },
+                  { id: 'stats' as const, label: 'Stats' },
+                ].map((item) => {
+                  const active = view === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => {
+                        setView(item.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className={`h-8 rounded-t border-b-2 px-3 text-xs font-medium tracking-wide transition-colors ${
+                        active
+                          ? 'border-[#267653] bg-[#19283A]/70 text-[#F3F0E8]'
+                          : 'border-transparent text-[#A5B0BD] hover:bg-[#19283A]/40 hover:text-[#F3F0E8]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </nav>
+
               {user ? (
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#244270] bg-[#0D1E38] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#122748]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded border border-[#304052] bg-[#19283A] px-2.5 text-xs font-medium text-[#F3F0E8] transition-colors hover:bg-[#223247]"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="max-w-[72px] truncate">{user.name}</span>
+                  <LogOut className="h-3.5 w-3.5 text-[#A5B0BD]" />
+                  <span className="max-w-[88px] truncate">{user.name}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setAuthOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#1264F5] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0E52CC]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded bg-[#267653] px-3 text-xs font-semibold text-[#F3F0E8] transition-colors hover:bg-[#2E8860]"
                 >
                   <LogIn className="h-3.5 w-3.5" />
                   Sign in
@@ -829,9 +858,9 @@ export default function App() {
         </header>
       )}
 
-      <main className="mx-auto max-w-5xl px-3 py-4 sm:px-4">
+      <main className="mx-auto max-w-5xl px-3 py-5 sm:px-4">
         {scorecardOfflineAt && view !== 'match' && (
-          <div className="mb-3 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-100">
+          <div className="mb-4 rounded border border-[#E5B95C]/40 border-l-[3px] border-l-[#E5B95C] bg-[#19283A] px-3.5 py-2 text-xs text-[#E5B95C]">
             Offline — last updated at {new Date(scorecardOfflineAt).toLocaleTimeString()}
             {headerScore ? ` · ${headerScore.teamAShort} ${headerScore.runs}/${headerScore.wickets}` : ''}
           </div>
@@ -840,13 +869,13 @@ export default function App() {
         {loadError && (
           <div
             role="alert"
-            className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-100"
+            className="mb-4 flex items-center justify-between gap-2 rounded border border-[#D66B6B]/40 bg-[#D66B6B]/10 p-3 text-xs text-[#D66B6B]"
           >
             <span>{loadError}</span>
             <button
               type="button"
               onClick={() => void fetchOverview()}
-              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 font-medium text-white"
+              className="inline-flex items-center gap-1 rounded bg-[#D66B6B] px-2.5 py-1 font-semibold text-[#101C2C]"
             >
               <RefreshCw className="h-3 w-3" /> Retry
             </button>
@@ -883,27 +912,28 @@ export default function App() {
         )}
 
         {view === 'match' && (
-          <div className="grid gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="min-w-0 space-y-3">
+          <div className="grid gap-5 pb-24 sm:pb-10 lg:grid-cols-[minmax(0,1fr)_312px]">
+            <div className="min-w-0 space-y-4">
               {wsStatus === 'reconnecting' && (
                 <div
                   role="status"
-                  className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-100"
+                  className="rounded border border-[#E5B95C]/40 bg-[#19283A] px-3.5 py-2 text-xs text-[#E5B95C]"
                 >
-                  Reconnecting to live feed… missed balls will replay automatically in order.
+                  Reconnecting to live feed — missed balls will replay automatically in order.
                 </div>
               )}
 
               {catchup && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#19C37D]/40 bg-[#19C37D]/15 px-3 py-2 text-xs text-white">
+                <div className="flex items-center justify-between gap-2 rounded border border-[#267653]/60 bg-[#19283A] px-3.5 py-2 text-xs text-[#F3F0E8]">
                   <span>
-                    <strong>Since you left:</strong> {catchup.runs} runs, {catchup.wickets} wicket
-                    {catchup.wickets === 1 ? '' : 's'} ({catchup.ballsCount} balls replayed).
+                    <strong className="text-[#91B7A0]">Since you left:</strong> {catchup.runs} runs,{' '}
+                    {catchup.wickets} wicket{catchup.wickets === 1 ? '' : 's'} ({catchup.ballsCount}{' '}
+                    balls replayed).
                   </span>
                   <button
                     type="button"
                     onClick={() => setCatchup(null)}
-                    className="rounded px-2 py-0.5 text-slate-100 hover:bg-white/10"
+                    className="rounded px-2 py-0.5 text-[#A5B0BD] hover:bg-[#223247] hover:text-[#F3F0E8]"
                   >
                     Dismiss
                   </button>
@@ -1002,12 +1032,12 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Bottom Navigation Bar: Home, Series, Stats */}
+      {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Primary navigation"
-        className="fixed inset-x-0 bottom-3 z-40 mx-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-[#244270] bg-[#0D1E38]/95 p-1.5 shadow-2xl backdrop-blur"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#304052] bg-[#19283A] sm:hidden"
       >
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-3">
           {[
             { id: 'home' as const, label: 'Home', icon: Home },
             { id: 'series' as const, label: 'Series', icon: Trophy },
@@ -1023,13 +1053,13 @@ export default function App() {
                   setView(item.id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-[11px] font-bold transition ${
+                className={`flex flex-col items-center justify-center gap-1 border-t-2 py-2.5 text-[11px] font-medium transition-colors ${
                   active
-                    ? 'bg-[#1264F5] text-white'
-                    : 'text-slate-200 hover:bg-[#122748]'
+                    ? 'border-[#267653] text-[#F3F0E8]'
+                    : 'border-transparent text-[#A5B0BD]'
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className={`h-4 w-4 ${active ? 'text-[#91B7A0]' : ''}`} />
                 <span>{item.label}</span>
               </button>
             );

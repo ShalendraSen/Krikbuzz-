@@ -4,8 +4,8 @@
   "description": "Live T20 ball-by-ball commentary, over predictions, fan chat, and AI match Q&A.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#08120e",
-  "theme_color": "#08120e",
+  "background_color": "#101C2C",
+  "theme_color": "#101C2C",
   "icons": [
     {
       "src": "/icon.svg",

@@ -2,18 +2,42 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --color-bg: #101C2C;
+  --color-surface: #19283A;
+  --color-elevated: #223247;
+  --color-text: #F3F0E8;
+  --color-text-muted: #A5B0BD;
+  --color-green: #267653;
+  --color-green-hover: #2E8860;
+  --color-green-soft: #91B7A0;
+  --color-live: #E5B95C;
+  --color-border: #304052;
+  --color-danger: #D66B6B;
+  --color-blue: #739BCB;
+  --color-ivory-surface: #F3F0E8;
+  --color-ivory-ink: #101C2C;
+  --color-ivory-muted: #455568;
+}
+
 @layer base {
   html,
   body {
-    background-color: #081426;
-    color: #ffffff;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     overflow-x: hidden;
   }
 
   :focus-visible {
-    outline: 2px solid #1264f5;
+    outline: 2px solid var(--color-live);
     outline-offset: 2px;
+  }
+
+  /* Crisp tabular numbers for scores, overs, tables and rates */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -23,6 +47,32 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Subtle editorial section divider label */
+.section-rule {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.section-rule::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background-color: var(--color-border);
+}
+
+/* Chart tooltip polish */
+.editorial-panel {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.editorial-table-surface {
+  background-color: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 @media (prefers-reduced-motion: reduce) {
